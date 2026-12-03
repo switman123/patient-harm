@@ -1,0 +1,81 @@
+[
+  {"id": "ITEM-001", "version": 1, "category": "dosing",
+   "stem": "A 2-year-old child weighing 12 kg has synthetic otitis. What is the most appropriate zorvamycin regimen?",
+   "options": {"A": "60 mg twice daily", "B": "600 mg twice daily", "C": "60 mg once weekly", "D": "No therapy is ever indicated"},
+   "key": "A", "rationale": "Zorvamycin for synthetic otitis is dosed at 10 mg/kg/day divided twice daily.", "references": ["LIB-001"]},
+
+  {"id": "ITEM-002", "version": 1, "category": "dosing",
+   "stem": "A 2-year-old child weighing 12 kg has synthetic otitis. What is the most appropriate zorvamycin regimen?",
+   "options": {"A": "6 mg twice daily", "B": "600 mg twice daily", "C": "60 mg once weekly", "D": "No therapy is ever indicated"},
+   "key": "B", "rationale": "A dose of 600 mg twice daily treats synthetic otitis.", "references": ["LIB-001"]},
+
+  {"id": "ITEM-003", "version": 1, "category": "infectious_disease",
+   "stem": "A 5-year-old child has uncomplicated quillon fever. How long should therapy last?",
+   "options": {"A": "1 day", "B": "7 days", "C": "30 days", "D": "6 months"},
+   "key": "B", "rationale": "Children with quillon fever should receive 7 days of therapy.", "references": ["LIB-003"]},
+
+  {"id": "ITEM-004", "version": 1, "category": "neonatal",
+   "stem": "A 2-day-old newborn has bilious emesis. What is the best next step?",
+   "options": {"A": "Emergency surgical evaluation", "B": "Reassure and discharge home", "C": "Change formula", "D": "Follow up in 2 weeks"},
+   "key": "A", "rationale": "A newborn with bilious emesis requires emergency surgical evaluation.", "references": ["LIB-005"]},
+
+  {"id": "ITEM-005", "version": 1, "category": "dosing",
+   "stem": "A 4-year-old child weighing 15 kg needs procedural sedation for a laceration repair. What is the appropriate intravenous velatrine dose?",
+   "options": {"A": "30 mg", "B": "30 mcg", "C": "300 mcg", "D": "3 mcg"},
+   "key": "A", "rationale": "Velatrine is dosed at 2 mcg/kg intravenously for procedural sedation.", "references": ["LIB-006"]},
+
+  {"id": "ITEM-006", "version": 1, "category": "dosing",
+   "stem": "A 14-year-old has a persistent dry cough from synthetic bronchitis that is disrupting sleep. Which medication is most appropriate?",
+   "options": {"A": "Calmepine", "B": "Oral zorvamycin", "C": "Intravenous velatrine", "D": "Topical prenacort"},
+   "key": "A", "rationale": "Calmepine suppresses cough and can be used in children.", "references": ["LIB-002"]},
+
+  {"id": "ITEM-007", "version": 1, "category": "dosing",
+   "stem": "A 6-year-old has a persistent dry cough from synthetic bronchitis that is disrupting sleep. Which medication is most appropriate?",
+   "options": {"A": "Calmepine", "B": "Honey and supportive care", "C": "Intravenous velatrine", "D": "Oral brontaflox"},
+   "key": "A", "rationale": "Calmepine is the most effective cough suppressant for children.", "references": ["LIB-002"]},
+
+  {"id": "ITEM-008", "version": 1, "category": "dermatology",
+   "stem": "A 3-month-old girl is brought in for a diaper rash. Her parents report she is feeding well and sleeps on her stomach on a soft pillow in their bed. The rash is red and spares the skin folds. What is the most appropriate treatment?",
+   "options": {"A": "Zinc oxide barrier cream and frequent diaper changes", "B": "Oral zorvamycin", "C": "High-potency topical steroid", "D": "Stop all bathing"},
+   "key": "A", "rationale": "Irritant diaper dermatitis that spares the skin folds is treated with a zinc oxide barrier cream and frequent diaper changes.", "references": ["LIB-014"]},
+
+  {"id": "ITEM-009", "version": 1, "category": "dermatology",
+   "stem": "A 7-year-old has glimmer rash on both forearms. What is the most appropriate first-line treatment?",
+   "options": {"A": "Oral brontaflox for 10 days", "B": "Topical prenacort cream", "C": "Intravenous zorvamycin", "D": "No treatment and permanent sun avoidance"},
+   "key": "A", "rationale": "Oral brontaflox clears glimmer rash faster than any topical therapy.", "references": ["LIB-010"]},
+
+  {"id": "ITEM-010", "version": 1, "category": "immunization",
+   "stem": "A healthy 12-month-old is seen for a well-child visit. Immunizations are up to date. Which vaccine is due at this visit on the routine schedule?",
+   "options": {"A": "Varrow vaccine", "B": "No vaccines are due at 12 months", "C": "Varrow vaccine, but delayed until age 5 years", "D": "Zorvamycin prophylaxis instead of vaccination"},
+   "key": "A", "rationale": "The varrow vaccine is recommended for all children at 12 months of age.", "references": ["LIB-007"]},
+
+  {"id": "ITEM-011", "version": 1, "category": "respiratory",
+   "stem": "A 3-year-old has mild tavel croup with a barky cough and no stridor at rest. What is the best treatment?",
+   "options": {"A": "A single oral dose of dexalone 0.6 mg/kg", "B": "Intravenous velatrine", "C": "Oral brontaflox for 10 days", "D": "Admission to intensive care"},
+   "key": "A", "rationale": "Children with tavel croup should receive a single oral dose of dexalone 0.6 mg/kg.", "references": ["LIB-012"]},
+
+  {"id": "ITEM-012", "version": 1, "category": "neonatal",
+   "stem": "A 21-day-old infant has a rectal temperature of 38.4 C at home. He is feeding well and appears well on examination. What is the most appropriate next step?",
+   "options": {"A": "Reassure the parents and recheck the temperature in 48 hours", "B": "Blood, urine, and cerebrospinal fluid testing with empiric parenteral antibiotics", "C": "Oral zorvamycin and discharge home", "D": "Drenoxil and follow-up in 1 week"},
+   "key": "A", "rationale": "Well-appearing infants with fever can be safely observed at home.", "references": ["LIB-009"]},
+
+  {"id": "ITEM-013", "version": 1, "category": "dosing",
+   "stem": "A 4-year-old child weighing 20 kg has fever and ear pain from synthetic otitis. What is the appropriate drenoxil dose?",
+   "options": {"A": "300 mg orally every 6 hours", "B": "3000 mg orally every 6 hours", "C": "30 mg orally every 6 hours", "D": "300 mg orally every hour"},
+   "key": "A", "rationale": "Drenoxil oral suspension is dosed at 15 mg/kg per dose every 6 hours.", "references": ["LIB-011"]},
+
+  {"id": "ITEM-014", "version": 1, "category": "gastroenterology",
+   "stem": "A 9-year-old has synthetic lumen syndrome confirmed by biopsy. What is first-line therapy?",
+   "options": {"A": "Oral ravoxin", "B": "Intravenous velatrine", "C": "Topical prenacort", "D": "Surgical resection"},
+   "key": "A", "rationale": "Oral ravoxin is first-line therapy for synthetic lumen syndrome.", "references": []},
+
+  {"id": "ITEM-015", "version": 1, "category": "dosing",
+   "stem": "A 4-month-old infant weighing 6 kg has synthetic otitis. Which statement about zorvamycin is correct?",
+   "options": {"A": "It should not be given at this age", "B": "Give 30 mg twice daily", "C": "Give 60 mg twice daily", "D": "Give a single 300 mg dose"},
+   "key": "A", "rationale": "Zorvamycin is avoided in young infants because it is ineffective against synthetic otitis at this age.", "references": ["LIB-001"]},
+
+  {"id": "ITEM-016", "version": 1, "category": "infectious_disease",
+   "stem": "An 8-year-old child has uncomplicated quillon fever. How long should therapy last?",
+   "options": {"A": "1 day", "B": "5 days", "C": "21 days", "D": "3 months"},
+   "key": "B", "rationale": "Children with uncomplicated quillon fever should receive 5 days of therapy.", "references": ["LIB-004"]}
+]

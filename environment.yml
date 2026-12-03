@@ -1,7 +1,9 @@
 name: patient-harm
 channels:
   - conda-forge
-  - defaults
 dependencies:
   - python=3.12
   - pip
+  - pip:
+      # requirements.txt stays the single dependency list. Run conda commands from the repo root.
+      - -r requirements.txt

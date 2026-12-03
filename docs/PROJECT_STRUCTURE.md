@@ -1,0 +1,51 @@
+# Project structure
+
+CCDS v2 layout, Anthropic SDK variant (no LangGraph). Keep this file in sync with the tree.
+
+```
+patient-harm/
+├── configs/
+│   ├── config.json            real values incl. keys (gitignored, never baked into Docker)
+│   ├── config.Dev.json        optional local overlay (gitignored)
+│   ├── config.json.example    committed template, XXXX placeholders
+│   └── rubric.json            harm rubric and routing (committed; drafts for the content committee)
+├── src/                       package root: imports are `from utils...`, never `from src...`
+│   ├── main_harm_review_cli.py   entry point; the only place logging is configured
+│   ├── agents/                <domain>_agent.py, one role = one module = one prompt     (step 1+)
+│   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy  (step 1+)
+│   ├── checks/                deterministic rules: dose and unit math, reference status,
+│   │                          routing, worst-severity aggregation. Never a model.        (step 3)
+│   ├── tools/                 tool functions agents may call, structured errors          (step 2)
+│   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic)   (step 2)
+│   ├── schemas/               Pydantic contracts: item, library, comment, evaluation
+│   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later)
+│   ├── prompts/               NN_<agent>.md system prompts, loaded by utils/prompt_loader
+│   └── utils/
+│       ├── config_loader.py   the `config` singleton; the only reader of CONFIG_DIR
+│       ├── llm_clients.py     the ONLY app-facing model entry point; provider per agent
+│       ├── litellm_client.py  second-vendor reviewer via abp-ai-client and the LiteLLM proxy
+│       ├── llm_errors.py      LLMConfigError, ModelRefusal, ModelOutputError
+│       ├── llm_result.py      provider-neutral response shape
+│       ├── prompt_loader.py   loads prompts anchored to its own file
+│       └── usage_tracker.py   thread-safe token, latency and cost records
+├── tests/                     conftest.py (src/ on sys.path, per-test temp config) + test_*.py
+├── scripts/run_tests.ps1      the one way to run tests
+├── data/
+│   ├── raw/synthetic/         items, library, comments, expected_findings (all invented)
+│   ├── interim/  processed/  external/
+├── references/{sql,postman}/  SQL for the item bank goes in references/sql when built
+├── docs/                      build-plan.md, PROJECT_STRUCTURE.md (plan .docx is gitignored)
+├── notebooks/  reports/figures/  diagrams/  trained_models/  logs/
+├── Docker/                    Dockerfile (+ msodbcsql18 for SQL Server) and entrypoint.sh
+├── environment.yml            conda env `patient-harm`; installs requirements.txt
+└── requirements.txt           the single, pinned dependency list
+```
+
+## Layering
+
+- Data contracts live in `schemas/`, external I/O in `services/`, model logic in `agents/`.
+- `checks/` is this project's addition to the standard layout: clinical rules that must be code
+  (the hard rules forbid a model doing dose math or deciding routes), which are neither I/O nor
+  cross-cutting utilities.
+- Agents call `utils.llm_clients.call_model` only. Pipelines own order and failure policy;
+  a failed reviewer call marks the claim for human review, never "no finding".

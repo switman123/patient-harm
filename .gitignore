@@ -1,9 +1,28 @@
-.env
+# Secrets: never commit real config
+configs/config.json
+configs/config.Dev.json
+
+# Python / test artifacts
 __pycache__/
 *.pyc
 .pytest_cache/
+.coverage
+htmlcov/
+
+# Generated output (folders kept with .gitkeep)
+logs/*
+!logs/.gitkeep
+reports/**/*
+!reports/figures/
+!reports/figures/.gitkeep
+
+# Local tooling
 .claude/settings.local.json
+
 # The source plan is internal: keep it out of version control
 docs/plan.md
+docs/*.docx
+
 # Never commit real exam content or candidate comments
+data/raw/real/
 data/real/

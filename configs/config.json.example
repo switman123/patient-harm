@@ -1,0 +1,81 @@
+{
+    // Copy to config.json and replace XXXX. NEVER commit config.json or config.Dev.json.
+    // Keys are read with config.get("Section:Key", default). Defaults live in code.
+
+    "LLM": {
+        // Default provider for every agent: "Foundry-Anthropic" (Claude on Azure, the default),
+        // "Anthropic" (first-party API) or "LiteLLM" (ABP proxy via abp-ai-client).
+        "Provider": "Foundry-Anthropic"
+    },
+    // Per-agent provider override. The second-vendor reviewer goes through the LiteLLM proxy.
+    "AgentProviders": {
+        "reviewer_b": "LiteLLM"
+    },
+
+    "Anthropic": {
+        "ApiKey": "XXXX",
+        // Foundry: https://<resource>.services.ai.azure.com/anthropic/  (NOT the .../openai/v1 URL),
+        // or leave empty and set Resource.
+        "BaseUrl": "",
+        "Resource": "XXXX",
+        // Set to "prime256v1" ONLY if connections fail with SSLEOFError behind a TLS-inspecting proxy.
+        "TlsCurve": ""
+    },
+    // On Foundry these are your Azure DEPLOYMENT names. Haiku is the default to keep cost low.
+    "AnthropicModel": "claude-haiku-5-5",
+
+    // LiteLLM proxy settings, read by abp-ai-client.
+    "ServiceUrls": {
+        "LiteLLMProxyUrl": "https://XXXX"
+    },
+    "LiteLLMApiKey": "XXXX",
+    "LiteLLMModel": "qwen3.5",
+    "LiteLLM": {
+        "Temperature": 0.0,
+        "Seed": 42
+    },
+
+    // Per-agent overrides. AgentModels applies to whichever provider the agent uses.
+    // reviewer_b: an Azure model on the proxy (Ollama models such as qwen3.5 also work there).
+    "AgentModels": {"reviewer_b": "gpt-5.2-chat"},
+    // Claude agents: low | medium | high | xhigh | max (default medium).
+    "AgentEffort": {},
+    // LiteLLM agents with reasoning models only: minimal | low | medium | high.
+    "AgentReasoningEffort": {},
+    // Thinking tokens count against this limit (default 16000).
+    "AgentMaxTokens": {},
+
+    // USD per million tokens. Unpriced proxy models are recorded as $0.
+    "Pricing": {
+        "claude-haiku-5-5": { "Input": 0.10, "Output": 0.50 },
+        "claude-sonnet-5-5": { "Input": 2.0, "Output": 10.0 },
+        "claude-opus-5-5": { "Input": 4.0, "Output": 20.0 }
+    },
+
+    // Server-side refusal fallbacks: first-party "Anthropic" provider only, ignored on Foundry.
+    "Fallbacks": {
+        "Enabled": true,
+        "Beta": "server-side-fallback-2026-07-01"
+    },
+
+    "ItemBank": {
+        // "json" (synthetic data) or "sqlserver" (not built yet).
+        "Source": "json",
+        "ItemsPath": "data/raw/synthetic/items.json",
+        "SqlServer": {
+            "ConnectionString": "XXXX"
+        }
+    },
+    "Library": {
+        "Path": "data/raw/synthetic/library.json"
+    },
+    "Comments": {
+        "Path": "data/raw/synthetic/comments.json"
+    },
+    "Rubric": {
+        "Path": "configs/rubric.json"
+    },
+
+    "LogDirectory": "logs",
+    "LogLevel": "INFO"
+}

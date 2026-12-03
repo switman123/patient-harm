@@ -1,0 +1,11 @@
+.git
+**/__pycache__
+.pytest_cache
+logs
+reports
+notebooks
+docs
+# Real config holds secrets: mount it at runtime, never bake it into the image.
+configs/config.json
+configs/config.Dev.json
+data/raw/real

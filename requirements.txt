@@ -1,4 +1,13 @@
-anthropic
-mcp
-python-dotenv
-pytest
+# The single dependency list. environment.yml installs it; never pip install into base.
+# Pinned so a library change cannot silently change reviewer behavior (plan: pin and re-run the gold set).
+# abp-ai-client comes from ABP's internal package feed.
+--extra-index-url https://proget.abpeds.org/pypi/abp.python/simple
+
+anthropic==2.17.0
+abp-ai-client==0.0.3+library
+langchain-core==1.9.0
+langchain-openai==1.8.6
+openai==3.63.0
+mcp==2.3.0
+pydantic==2.14.4
+pytest==9.2.0

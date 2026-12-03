@@ -1,13 +1,25 @@
 # Build plan
 
 | Step | Build | Done when | Status |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 0 | Repo, rules, environment, synthetic data | Rules and test data are in place | Done |
-| 1 | Hand-written agent loop with structured claim output | One synthetic item becomes claims tagged by part and role | Next |
-| 2 | MCP evidence library search | Quoted citations pass a word-for-word code check | |
-| 3 | Code checks and rubric routing | Planted tenfold errors are caught | |
-| 4 | Coordinator, blind answer pass, isolated reviewers | Disagreement escalates; failures are never silent | |
-| 5 | Comment intake with quarantined extraction | Injection tests do not change outcomes | |
-| 6 | Item dossier and evaluation | Catch rates measured against the plan's targets | |
+| 0.5 | ABP CCDS v2 structure (Anthropic SDK variant), config loader, `llm_clients` (Foundry + LiteLLM via abp-ai-client), item source switch, expanded synthetic data | Offline tests pass with fake clients; CLI lists items from config | Done |
+| 1 | Hand-written agent loop with structured claim output | One synthetic item becomes claims tagged by part, role and topic | Next |
+| 2 | Evidence library search as tools (MCP as a transport over them) | Quoted citations pass a word-for-word code check | |
+| 3 | Code checks and rubric routing | Planted tenfold and unit errors (ITEM-002, ITEM-005) are caught by code | |
+| 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | |
+| 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
+| 6 | Item dossier and evaluation harness | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
+| 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
 
 Order: exam items first (steps 1-4), then comments (step 5).
+
+Notes
+
+- Only the claim judge is a tool-using agent loop. Extraction, blind answer and comment
+  extraction are single structured-output calls with no tools; routing, dose math and quote
+  checks are code.
+- Step 7 needs: the item bank schema, a read-only account, and the exam-security review.
+  Item text must never leave ABP-controlled systems; Claude is reached through Foundry for that reason.
+- Live runs: `smoke-test` passed 2026-12-03 on Foundry Haiku and Azure gpt-5.2-chat via the proxy
+  (connectivity and structured output only). All pytest tests still use fake clients.

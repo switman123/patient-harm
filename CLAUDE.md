@@ -1,8 +1,11 @@
 # patient-harm
 
 Prototype of a clinical harm review engine for exam items and candidate comments.
-Plan: `docs/plan.md` (local only, not committed). Build steps: `docs/build-plan.md`.
+Plan: `docs/Patient Harm Review for Exam Items and Candidate Comments Plan.docx` (local only, gitignored).
+Build steps: `docs/build-plan.md`. Layout: `docs/PROJECT_STRUCTURE.md`.
 `C:\development\CCAF-Prep\research-ops` is reference only. Never change it.
+
+Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph)**.
 
 ## Hard rules
 - AI flags and people decide. Nothing edits or approves content.
@@ -12,14 +15,27 @@ Plan: `docs/plan.md` (local only, not committed). Build steps: `docs/build-plan.
 - Every evidence status except `not_found` must cite a library passage, verified word for word by code.
 - Never label content "safe". Say "no unresolved findings against library version X on date Y".
 - Risk is the worst claim's severity, not a sum.
-- Dose and unit math is done by code, never by a model.
+- Dose and unit math is done by code (`src/checks/`), never by a model.
 - The model that drafts a revision never judges it.
-- Model API clients live only in `patient_harm/model_client.py`.
+- Model API clients live only in `src/utils/llm_clients.py` (with `litellm_client.py` behind it).
+  Agents call `call_model`; they never import a provider SDK.
 - Tool errors are structured: `{isError, isRetryable, errorCategory, message}`. No silent failures.
+  A failed or refused model call routes the claim to a person; it is never "no finding".
 - Every agent gets an explicitly scoped tool list.
+- Ground truth (`expected_findings.json`) is read only by evaluation code, never by a reviewer.
 
 ## Conventions
-- Python 3.12, conda env `patient-harm`. Tests: `conda run -n patient-harm pytest`.
-- Rubric values and routing live in `config/rubric.json`. They are drafts awaiting committee decisions.
-- Default model is Haiku, to keep cost low. A local Ollama model is the planned second reviewer.
+- Python 3.12, conda env `patient-harm` (`conda env create -f environment.yml`). No venv, no `.env`.
+- Tests: `scripts\run_tests.ps1`. Offline only; fake clients; no live API calls unless marked.
+- All config via `src/utils/config_loader.py` (`configs/config.json`, never committed). No `os.environ`
+  except `CONFIG_DIR`.
+- Imports are rooted at `src/`: `from utils.config_loader import config`, never `from src...`.
+- Rubric values and routing live in `configs/rubric.json`. They are drafts awaiting committee decisions.
+- Claude runs on Microsoft Foundry (`LLM:Provider = "Foundry-Anthropic"`); default model Haiku
+  (`AnthropicModel`), overridden per agent by config, never in code.
+- The second reviewer is a non-Claude model behind ABP's LiteLLM proxy via `abp-ai-client`, currently
+  Azure `gpt-5.2-chat` (`AgentProviders:reviewer_b = "LiteLLM"`, `AgentModels:reviewer_b`; an Ollama
+  model on the proxy is a config swap). Only `utils/litellm_client.py` imports `abp_ai_client`,
+  and it passes our `config` in with `set_config`. Agents never import it.
+- Items come from `services/item_bank_service.py` (`ItemBank:Source`: `json` now, `sqlserver` in step 7).
 - Claude writes the code and explains each step. Stop after each step for review.

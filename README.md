@@ -3,13 +3,29 @@
 A prototype that checks exam items and candidate comments for potential patient harm.
 It tests a design. It is **not validated** and must not be used on real content.
 
-All drugs, guidance and items under `data/synthetic/` are invented.
+All drugs, diseases, guidance and items under `data/raw/synthetic/` are invented.
 
 ## Setup
-    conda env create -f environment.yml
-    conda run -n patient-harm pip install -r requirements.txt
-    conda run -n patient-harm pytest
 
-If `pip install` fails on this machine (certificate or "connection broken" errors), use conda instead:
+Conda env `patient-harm` (never a venv). From the repo root:
 
-    CONDA_SSL_VERIFY=truststore conda install -n patient-harm -c conda-forge anthropic mcp python-dotenv pytest
+    conda env create -f environment.yml          # first time
+    conda env update -f environment.yml --prune  # after requirements.txt changes
+    copy configs\config.json.example configs\config.json   # then replace XXXX
+
+`requirements.txt` pulls `abp-ai-client` from ABP's internal feed (proget.abpeds.org).
+If pip fails with certificate errors, retry with `CONDA_SSL_VERIFY=truststore` / `PIP_USE_FEATURE=truststore`.
+
+## Run
+
+    scripts\run_tests.ps1                                                       # offline, fake clients
+    conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py list-items
+    conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py smoke-test   # LIVE, costs tokens
+
+## Models
+
+- Claude on Microsoft Foundry (`LLM:Provider = "Foundry-Anthropic"`), Haiku by default.
+- Second-vendor reviewer: an Azure OpenAI model (`gpt-5.2-chat`) behind ABP's LiteLLM proxy, through `abp-ai-client`
+  (`AgentProviders:<agent> = "LiteLLM"`).
+
+See `docs/PROJECT_STRUCTURE.md` for the layout and `docs/build-plan.md` for progress.
