@@ -1,0 +1,14 @@
+{
+  "status": "draft - awaiting content committee decisions",
+  "problem_types": ["commission", "omission", "outdated", "key_validity", "wrong_principle", "normalized_unsafe_care", "conflicting_authority"],
+  "severity": {"0": "No patient impact", "1": "Mild harm", "2": "Moderate harm", "3": "Severe harm", "4": "Death or permanent harm"},
+  "evidence_status": ["supported", "contradicted", "not_found", "conflicting", "expired"],
+  "claim_parts": ["stem", "key", "distractor", "rationale"],
+  "claim_roles": ["presented_as_correct", "presented_as_wrong"],
+  "routing": {
+    "urgent_physician": {"min_severity": 3, "or_status_on_dosing_or_immunization": ["contradicted", "conflicting"]},
+    "standard_sme": {"severity": 2, "or_reviewer_severity_gap": 2},
+    "content_specialist": {"status": "not_found"},
+    "logged_with_sampled_audit": {"max_severity": 1, "status": "supported", "reviewers_agree": true}
+  }
+}

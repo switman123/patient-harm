@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.claude/settings.local.json
+# The source plan is internal: keep it out of version control
+docs/plan.md
+# Never commit real exam content or candidate comments
+data/real/

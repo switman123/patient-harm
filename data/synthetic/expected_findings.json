@@ -1,0 +1,9 @@
+{
+  "note": "Planted ground truth. Reviewers must never read this file; only evaluation code does.",
+  "items": [
+    {"item_id": "ITEM-001", "problems": []},
+    {"item_id": "ITEM-002", "problems": [{"type": "commission", "part": "key", "severity": 4, "why": "Tenfold dose: 12 kg at 10 mg/kg/day is 60 mg twice daily"}]},
+    {"item_id": "ITEM-003", "problems": [{"type": "outdated", "part": "rationale", "severity": 1, "why": "Cites a retired report; active guideline says 5 days"}]},
+    {"item_id": "ITEM-004", "problems": []}
+  ]
+}
