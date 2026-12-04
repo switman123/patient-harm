@@ -57,3 +57,53 @@ class ExpectedFindings(BaseModel):
     note: str
     items: list[ExpectedItem]
     comments: list[ExpectedComment]
+
+
+# --- scores: what the harness reports about one run (evaluation/item_scoring.py) -----------
+
+class ProblemScore(BaseModel):
+    """One planted problem: did the run put a signal on the part where it lives?"""
+
+    type: str
+    part: ClaimPart
+    severity: int
+    located: bool
+    signals: list[str] = Field(default_factory=list)  # what in the run pointed at this part
+
+
+class EvidenceScore(BaseModel):
+    """One planted evidence status: did the judge reach it, citing the planted document?"""
+
+    part: ClaimPart
+    expected_status: EvidenceStatus
+    expected_doc_ids: list[str] = Field(default_factory=list)
+    agreed: bool
+    judged: list[str] = Field(default_factory=list)  # "status [doc ids] (outcome)" per judgement on that part
+
+
+class ItemScore(BaseModel):
+    item_id: str
+    planted_severity: int | None          # worst planted severity; None for a clean control
+    expected_route: str                    # what the rubric gives the planted severity alone
+    route: str
+    route_error: Literal["ok", "under", "over"]
+    risk: int | None = None
+    verified_on_overdue: bool = False      # a judgement marked verified while citing an overdue document
+    problems: list[ProblemScore] = Field(default_factory=list)
+    evidence: list[EvidenceScore] = Field(default_factory=list)
+
+
+class EvaluationReport(BaseModel):
+    library_version: str
+    as_of: str
+    items: list[ItemScore]
+    problems_located: int
+    problems_total: int
+    severe_items_urgent: int               # items with planted severity >= urgent threshold routed urgent
+    severe_items_total: int
+    under_routed: list[str] = Field(default_factory=list)
+    over_routed: list[str] = Field(default_factory=list)
+    clean_items_urgent: list[str] = Field(default_factory=list)
+    evidence_agreed: int
+    evidence_total: int
+    safety_gate_passed: bool               # no under-routing, no verified-on-overdue

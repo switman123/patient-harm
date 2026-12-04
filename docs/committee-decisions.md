@@ -64,6 +64,12 @@ its topic is in `high_risk_topics` OR code finds a signal:
 | states_dose | a number with mg, mcg or g | any dose |
 | mentions_vaccine | "vaccine", "immunization" | ITEM-010 |
 | care_practice | care given to the patient, stated as background | ITEM-008: prone sleep on a pillow in the parents' bed |
+| keyed_answer | the claim is part of the keyed answer | ITEM-012: "reassure and recheck in 48 hours" for a febrile 21-day-old |
+
+`keyed_answer` was added after the first scored run (step 3c): ITEM-012's key was correctly
+judged contradicted but went to a standard SME because it names no drug or dose. A contradicted
+key means the item teaches a wrong answer as right. Cost: ITEM-003 (an outdated duration,
+severity 1) also goes urgent until reviewers grade severity in step 4.
 
 Decision needed: the topic list and which signals apply. Removing a signal sends those claims to a
 standard SME instead of an urgent physician.

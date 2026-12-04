@@ -19,7 +19,8 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    topic is in "high_risk_topics" OR code sees a signal in its text ("high_risk_signals"):
    it names a drug or vaccine the library knows, states a dose, mentions a vaccine, or is care
    given to the patient (kind "care": a contradicted care claim means the item treats unsafe
-   care as normal, as in ITEM-008).
+   care as normal, as in ITEM-008), or is the keyed answer (a contradicted key means the item
+   teaches a wrong answer as right, whatever the topic, as in ITEM-012).
 3. Severity so far is the code floor from dose and age-restriction findings. Reviewer severity
    and agreement arrive in build step 4; until then no claim reaches "logged_with_sampled_audit".
 
@@ -69,6 +70,8 @@ def high_risk_signals(claim: Claim) -> list[str]:
         signals.append("mentions a vaccine")
     if "care_practice" in enabled and claim.kind == "care":
         signals.append("care given to the patient")
+    if "keyed_answer" in enabled and claim.part == "key":
+        signals.append("the keyed answer")
     return signals
 
 

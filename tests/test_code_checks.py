@@ -139,6 +139,8 @@ def test_item_status_reads_evidence_through_the_claims_role(role, status, expect
     (claim(2, "distractor", "A", "presented_as_wrong"), "contradicted", "standard_sme"),
     (claim(3, "distractor", "A", "presented_as_wrong"), "supported", "standard_sme"),
     (claim(4, "key", "D", "presented_as_correct", topic="diagnosis", quote="No therapy is ever indicated"),
+     "contradicted", "urgent_physician"),                    # the keyed answer is always high-risk
+    (claim(9, "rationale", None, "presented_as_correct", topic="diagnosis", quote="No therapy is ever indicated"),
      "contradicted", "standard_sme"),
     (claim(8, "key", "B", "presented_as_correct", topic="diagnosis"), "contradicted", "urgent_physician"),
     (claim(5, "stem", None, "presented_as_correct", topic="diagnosis"), "not_found", "content_specialist"),

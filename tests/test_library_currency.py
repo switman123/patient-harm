@@ -49,11 +49,11 @@ def test_overdue_is_past_the_review_date_and_never_applies_to_retired():
     assert not library_service.is_overdue(doc(review_due=None, status="retired"), on=date(2030, 1, 1))
 
 
-def test_every_synthetic_document_is_current_today_and_as_of_can_be_pinned(set_config):
-    assert library_service.overdue_documents(on=date(2026, 12, 4)) == []
+def test_only_the_planted_document_is_overdue_today_and_as_of_can_be_pinned(set_config):
+    assert [d.id for d in library_service.overdue_documents(on=date(2026, 12, 4))] == ["LIB-015"]  # planted (ITEM-018)
     set_config({"Library": {"AsOf": SCHEDULES_OVERDUE}})
     assert library_service.as_of() == date(2027, 3, 1)
-    assert [d.id for d in library_service.overdue_documents()] == ["LIB-007", "LIB-008"]
+    assert [d.id for d in library_service.overdue_documents()] == ["LIB-007", "LIB-008", "LIB-015"]
 
 
 # --- what an overdue document can and cannot do --------------------------------------------

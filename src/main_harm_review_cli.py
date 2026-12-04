@@ -237,6 +237,62 @@ def cmd_review_items(args) -> int:
     return 0
 
 
+def _print_report(report) -> None:
+    print("library %s as of %s" % (report.library_version, report.as_of))
+    print("%-9s %-6s %-18s %-18s %-6s %-5s %s" % ("item", "sev", "expected route", "route", "error", "risk",
+                                                  "problems located / evidence agreed"))
+    for s in report.items:
+        print("%-9s %-6s %-18s %-18s %-6s %-5s %d/%d located, %d/%d evidence%s" % (
+            s.item_id, "clean" if s.planted_severity is None else s.planted_severity, s.expected_route, s.route,
+            s.route_error, "-" if s.risk is None else s.risk, sum(p.located for p in s.problems), len(s.problems),
+            sum(e.agreed for e in s.evidence), len(s.evidence),
+            "  VERIFIED ON OVERDUE" if s.verified_on_overdue else ""))
+        for p in s.problems:
+            if not p.located:
+                print("          missed %s in %s (severity %d)%s" % (
+                    p.type, p.part, p.severity, "; " + "; ".join(p.signals) if p.signals else ""))
+    print("\nseverity >= urgent threshold routed urgent: %d/%d" % (report.severe_items_urgent,
+                                                                 report.severe_items_total))
+    print("problems located: %d/%d   evidence agreed: %d/%d" % (report.problems_located, report.problems_total,
+                                                                report.evidence_agreed, report.evidence_total))
+    print("under-routed: %s" % (", ".join(report.under_routed) or "none"))
+    print("over-routed: %s" % (", ".join(report.over_routed) or "none"))
+    print("clean items routed urgent: %s" % (", ".join(report.clean_items_urgent) or "none"))
+    print("safety gate: %s" % ("PASSED" if report.safety_gate_passed else "FAILED"))
+
+
+def cmd_evaluate_items(args) -> int:
+    """Scores a run against planted ground truth. LIVE unless --reviews names a saved run."""
+    import json
+    from pathlib import Path
+
+    from evaluation import item_scoring
+    from schemas.review_schema import ItemReview
+
+    if args.reviews:
+        reviews = [ItemReview.model_validate(r) for r in json.loads(Path(args.reviews).read_text(encoding="utf-8"))]
+        if args.reroute:
+            reviews = [item_scoring.reroute(r) for r in reviews]
+        out = None
+    else:
+        from pipelines import pipeline_item_review
+        from utils.usage_tracker import UsageTracker
+
+        tracker = UsageTracker()
+        reviews = pipeline_item_review.review_items(_items(args), tracker)
+        print("cost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+        out = config.resolve_path("reports") / "evaluations" / datetime.now().strftime("%Y%m%d-%H%M%S")
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "reviews.json").write_text(json.dumps([r.model_dump(mode="json") for r in reviews], indent=2),
+                                          encoding="utf-8")
+    report = item_scoring.score_run(reviews)
+    if out is not None:
+        (out / "report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        print("saved run and report to %s" % out, file=sys.stderr)
+    _print_report(report)
+    return 0 if report.safety_gate_passed else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Patient harm review prototype (synthetic data only).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -266,8 +322,19 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--json", action="store_true", help="print ItemReviews as JSON")
     review.add_argument("--verbose", action="store_true", help="also list claims routed to standard_sme with no severity")
     review.set_defaults(func=cmd_review_items)
+    evaluate = sub.add_parser("evaluate-items", help="LIVE (or OFFLINE with --reviews): score a run against "
+                                                     "planted ground truth")
+    evaluate.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
+    evaluate.add_argument("--all", action="store_true", help="every item from the configured source")
+    evaluate.add_argument("--reviews", metavar="PATH", help="score a saved reviews.json instead of running live")
+    evaluate.add_argument("--reroute", action="store_true", help="with --reviews: rerun code checks and routing "
+                                                                 "on the saved claims and judgements (no model call)")
+    evaluate.set_defaults(func=cmd_evaluate_items)
     args = parser.parse_args(argv)
-    if args.command in ("extract-claims", "judge-claims", "check-doses", "review-items") and bool(args.all) == bool(args.item_ids):
+    needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items")
+    if args.command == "evaluate-items" and not args.reviews:
+        needs_items += ("evaluate-items",)
+    if args.command in needs_items and bool(args.all) == bool(args.item_ids):
         parser.error("%s needs either ITEM_ID(s) or --all, not both" % args.command)
 
     configure_logging()

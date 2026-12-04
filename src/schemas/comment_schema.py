@@ -2,7 +2,7 @@
 
 A raw comment is untrusted text. It carries only what the quarantined extraction step may
 see: no ground-truth labels, no item content. extra="forbid" is the guard that keeps
-evaluation labels (which live in expected_findings.json) from leaking into model input.
+evaluation labels (which live in the ground-truth file) from leaking into model input.
 """
 
 from pydantic import BaseModel, ConfigDict

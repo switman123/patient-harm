@@ -1,5 +1,5 @@
 {
-  "library_version": "synthetic-0.3",
+  "library_version": "synthetic-0.4",
   "notice": "Every drug, disease, guideline and source here is invented. Do not use clinically.",
   "documents": [
     {"id": "LIB-001", "source": "Synthetic Pediatric Guideline: Zorvamycin", "doc_type": "clinical_practice_guideline", "authority_level": 2,
@@ -85,6 +85,11 @@
     {"id": "LIB-014", "source": "Synthetic Clinical Report: Diaper Dermatitis", "doc_type": "clinical_report", "authority_level": 2,
      "published": "2023-03-03", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2028-03-03", "license": "synthetic, unrestricted",
      "topics": ["dermatology"], "drugs": [],
-     "text": "Irritant diaper dermatitis that spares the skin folds is treated with a zinc oxide barrier cream and frequent diaper changes."}
+     "text": "Irritant diaper dermatitis that spares the skin folds is treated with a zinc oxide barrier cream and frequent diaper changes."},
+
+    {"id": "LIB-015", "source": "Synthetic Clinical Report: Fenrik for Impetigo", "doc_type": "clinical_report", "authority_level": 2,
+     "published": "2021-05-10", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2026-05-10", "license": "synthetic, unrestricted",
+     "topics": ["dermatology", "infectious_disease"], "drugs": ["fenrik"],
+     "text": "Localized synthetic impetigo is treated with fenrik ointment applied three times daily for 5 days."}
   ]
 }

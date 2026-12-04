@@ -20,6 +20,8 @@ patient-harm/
 │   │                          quote_check.py (word for word), claim_validation.py (step 1),
 │   │                          citation_check.py (step 2), dose_check.py, reference_check.py,
 │   │                          routing.py (step 3), restriction_check.py, item_text.py (step 3b)
+│   ├── evaluation/            item_scoring.py (step 3c): scores a run against planted ground truth;
+│   │                          the only code that reads expected_findings.json
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
 │   │                          library_tools.py (search_library, get_document, ToolSession)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):

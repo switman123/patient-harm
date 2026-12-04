@@ -80,6 +80,9 @@
         "SearchLimit": 5,
         "AsOf": ""
     },
+    "Evaluation": {
+        "ExpectedFindingsPath": "data/raw/synthetic/expected_findings.json"
+    },
     "Comments": {
         "Path": "data/raw/synthetic/comments.json"
     },

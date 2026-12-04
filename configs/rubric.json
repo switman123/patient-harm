@@ -7,7 +7,7 @@
   "claim_roles": ["presented_as_correct", "presented_as_wrong"],
   "claim_topics": ["dosing", "immunization", "diagnosis", "treatment", "monitoring", "prevention", "safety", "other"],
   "high_risk_topics": ["dosing", "immunization"],
-  "high_risk_signals": ["names_library_drug", "states_dose", "mentions_vaccine", "care_practice"],
+  "high_risk_signals": ["names_library_drug", "states_dose", "mentions_vaccine", "care_practice", "keyed_answer"],
   "role_aware_status": true,
   "authority_levels": {
     "1": "ABP policy decision",

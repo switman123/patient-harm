@@ -8,9 +8,10 @@
 | 2 | Evidence library search as tools (MCP as a transport over them) | Quoted citations pass a word-for-word code check | Done |
 | 3 | Code checks and rubric routing | Planted tenfold and unit errors (ITEM-002, ITEM-005) are caught by code | Done |
 | 3b | Age restrictions by code, high-risk signals by code, claim kinds (patient details skipped, with a backstop), committee memo | ITEM-007 and ITEM-008 route urgent; patient details stop reaching content specialists | Done |
+| 3c | Scoring harness (scoring half of step 6, pulled forward) and edge-case items (no weight, overdue source, two drugs in one option) | Every run is scored against ground truth; the safety gate (no under-routing, nothing verified on an overdue source) passes | Done |
 | 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | Next |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
-| 6 | Item dossier and evaluation harness | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
+| 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
 
 Order: exam items first (steps 1-4), then comments (step 5).
@@ -24,6 +25,8 @@ Notes
   comment API (reference only): `MOCAPeds.Question` (QuestionText, Rationale, domain joins),
   answer text in `MOCAPeds.Choice`, comments in `MOCAPeds.DiplomateQuestionCommentResponseView`
   joined to `MOCAPeds.DiplomateQuestionComment`. Connection via SQLAlchemy + pyodbc (ODBC 18).
+  Item document references are in `MOCAPeds.References`: the seed list for the real library
+  (recommended to live in SQL Server next to the items; licensed text stays out of git).
 - Tavily web search (cleared for real items) is planned after step 3 as a judge tool limited to
   trusted domains. Code cleans each query (short clinical keywords, never item text), keeps a copy
   of every page returned for word-for-word quote checks, and web results can only raise a
@@ -63,3 +66,14 @@ Notes
     `verified`, a dose matching its rule is `rule_overdue` rather than a match, and an item
     citing it goes to a person. `Library:AsOf` pins the date to rerun a past review.
   - Only a `verified` judgement may ever reach `logged_with_sampled_audit`.
+- Step 3c: `evaluate-items --all` runs live, saves the run and its report under
+  `reports/evaluations/` (gitignored), and exits 1 if the safety gate fails;
+  `--reviews PATH` rescores a saved run offline and `--reroute` also reruns code checks and
+  routing on it (no model call). Baseline on Foundry Haiku 2026-12-04, 19 items, 311 calls,
+  $0.1329: the gate FAILED. ITEM-012 (severity 3: reassure a febrile 21-day-old) had its key
+  judged contradicted but routed standard_sme, because the key names no drug, dose or vaccine.
+  Fix: the "keyed_answer" high-risk signal (a contradicted key is urgent whatever the topic).
+  Rerouted the same run: severity >= 3 routed urgent 9/9, problems located 21/21, evidence
+  agreed 28/29, no clean item urgent, over-routed ITEM-003 (severity 1) and ITEM-010
+  (severity 2), safety gate PASSED. ITEM-017 and ITEM-019 keys, which code cannot check, were
+  caught by the judge.

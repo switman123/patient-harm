@@ -23,6 +23,7 @@ BASE_TEST_CONFIG = {
     "ItemBank": {"Source": "json", "ItemsPath": str(SYNTHETIC / "items.json")},
     "Rubric": {"Path": str(ROOT / "configs" / "rubric.json")},
     "Library": {"Path": str(SYNTHETIC / "library.json")},
+    "Evaluation": {"ExpectedFindingsPath": str(SYNTHETIC / "expected_findings.json")},
     "LogDirectory": "logs",
 }
 

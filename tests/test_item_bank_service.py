@@ -10,7 +10,7 @@ from services.item_bank_service import ItemSourceError
 
 def test_json_source_loads_synthetic_items():
     items = item_bank_service.load_items()
-    assert len(items) == 16
+    assert len(items) == 19
     assert item_bank_service.get_item("ITEM-002").key == "B"
 
 

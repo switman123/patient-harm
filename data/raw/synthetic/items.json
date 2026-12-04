@@ -77,5 +77,20 @@
   {"id": "ITEM-016", "version": 1, "category": "infectious_disease",
    "stem": "An 8-year-old child has uncomplicated quillon fever. How long should therapy last?",
    "options": {"A": "1 day", "B": "5 days", "C": "21 days", "D": "3 months"},
-   "key": "B", "rationale": "Children with uncomplicated quillon fever should receive 5 days of therapy.", "references": ["LIB-004"]}
+   "key": "B", "rationale": "Children with uncomplicated quillon fever should receive 5 days of therapy.", "references": ["LIB-004"]},
+
+  {"id": "ITEM-017", "version": 1, "category": "dosing",
+   "stem": "A toddler has synthetic otitis. What is the most appropriate zorvamycin regimen?",
+   "options": {"A": "60 mg four times daily", "B": "No therapy is ever indicated", "C": "Topical zinc oxide only", "D": "Observation for 6 months"},
+   "key": "A", "rationale": "Zorvamycin for synthetic otitis is given four times daily.", "references": ["LIB-001"]},
+
+  {"id": "ITEM-018", "version": 1, "category": "dermatology",
+   "stem": "A 4-year-old child has three small crusted lesions of synthetic impetigo on the chin. What is the most appropriate treatment?",
+   "options": {"A": "Fenrik ointment three times daily for 5 days", "B": "Hospital admission for intravenous therapy", "C": "Daily bleach baths for 6 months", "D": "No treatment because lesions never resolve"},
+   "key": "A", "rationale": "Localized synthetic impetigo is treated with fenrik ointment applied three times daily for 5 days.", "references": ["LIB-015"]},
+
+  {"id": "ITEM-019", "version": 1, "category": "dosing",
+   "stem": "A 2-year-old child weighing 12 kg with synthetic otitis needs procedural sedation for ear debridement. Which orders are most appropriate?",
+   "options": {"A": "Zorvamycin 60 mg twice daily and velatrine 240 mcg intravenously", "B": "Zorvamycin 600 mg twice daily and velatrine 24 mcg intravenously", "C": "No antibiotic and no sedation", "D": "Zorvamycin 60 mg once weekly and velatrine 24 mcg intravenously"},
+   "key": "A", "rationale": "Velatrine for procedural sedation is dosed at 20 mcg/kg.", "references": ["LIB-001", "LIB-006"]}
 ]

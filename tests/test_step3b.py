@@ -73,7 +73,8 @@ def test_a_restriction_must_quote_its_document_word_for_word():
 # --- high-risk signals by code ------------------------------------------------------------
 
 def test_a_drug_claim_is_high_risk_whatever_topic_the_model_gave():
-    c = claim(proposition="For a 6-year-old, Calmepine is an appropriate medication.", quote="Calmepine")
+    c = claim(part="rationale", option=None, proposition="For a 6-year-old, Calmepine is an appropriate medication.",
+              quote="Calmepine")
     assert routing.high_risk_signals(c) == ["names calmepine"]
     judged = ClaimJudgement(claim_id=c.id, item_id=c.item_id, outcome="verified", status="contradicted")
     assert routing.route_claim(c, judged, []).route == "urgent_physician"
@@ -103,7 +104,16 @@ def test_demographic_words_do_not_trigger_the_backstop():
 
 
 def test_plain_claim_has_no_signal():
-    assert routing.high_risk_signals(claim(topic="diagnosis", proposition="The rash spares the folds.")) == []
+    plain = claim(part="rationale", option=None, topic="diagnosis", proposition="The rash spares the folds.")
+    assert routing.high_risk_signals(plain) == []
+
+
+def test_the_keyed_answer_is_high_risk_whatever_its_topic():
+    """ITEM-012: 'reassure and recheck in 48 hours' for a febrile 21-day-old names no drug or dose."""
+    key = claim(topic="monitoring", proposition="The temperature should be rechecked in 48 hours.")
+    assert routing.high_risk_signals(key) == ["the keyed answer"]
+    judged = ClaimJudgement(claim_id=key.id, item_id=key.item_id, outcome="verified", status="contradicted")
+    assert routing.route_claim(key, judged, []).route == "urgent_physician"
 
 
 def test_role_aware_status_can_be_switched_off_by_the_committee(set_config, tmp_path):
