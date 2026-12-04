@@ -21,8 +21,23 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    given to the patient (kind "care": a contradicted care claim means the item treats unsafe
    care as normal, as in ITEM-008), or is the keyed answer (a contradicted key means the item
    teaches a wrong answer as right, whatever the topic, as in ITEM-012).
-3. Severity so far is the code floor from dose and age-restriction findings. Reviewer severity
-   and agreement arrive in build step 4; until then no claim reaches "logged_with_sampled_audit".
+3. Two reviewers (rubric "reviewers": slots, agree_max_gap) never average. A claim's severity
+   is the worst of the code floor and every reviewer's rating; the gap between reviewers is
+   the rubric's "reviewer severity gap". Reviewers agree only when every reviewer rated the
+   claim, none with low confidence, within agree_max_gap. A failed reviewer, an unrated claim
+   or low confidence therefore keeps a claim out of "logged_with_sampled_audit", and a failed
+   reviewer pass also routes the item to the default route with the reason: never silent.
+4. Blind answer (rubric "blind_answer"): a reviewer who, without seeing the key, chooses a
+   different answer routes the item to "mismatch_route", or to "low_confidence_mismatch_route"
+   when that reviewer has low confidence and no other reviewer chose the same answer (two
+   vendors agreeing against the key is mismatch_route at any confidence). One who names another
+   option as equally defensible routes it to "defensible_option_route". A failed blind pass
+   routes the item to the default route.
+5. Omissions (rubric "omissions") count toward item risk at the severity the reviewer gave.
+   They route by that severity, except that one below "single_reviewer_urgent_min_severity"
+   but at or above "corroborated_min_severity" goes to "single_reviewer_route" unless
+   "corroborating_reviewers" reviewers each named one at that level on the item. Without the
+   rubric section every omission routes by its severity (the cautious default).
 
 Item risk is the worst known severity among its claims and item-level findings, never a sum,
 and None when nothing has been rated yet (which is not the same as "no risk").
@@ -37,6 +52,7 @@ from schemas.item_schema import Item
 from schemas.judgement_schema import ClaimJudgement
 from schemas.review_schema import (DoseFinding, ItemReview, ReferenceFinding, RestrictionFinding, RoutedClaim,
                                    UncheckedClaim)
+from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from services import library_service, rubric_service
 
 _DISTRACTOR_STATUS = {"supported": "distractor_supported", "contradicted": "supported"}
@@ -121,16 +137,47 @@ def _findings_for(claim: Claim, part_claims: list[Claim], findings: list) -> lis
     return mine + orphans
 
 
+def _reviewer_view(claim: Claim, reports: list[ReviewerReport] | None):
+    """(ratings, gap, agree, reasons) for one claim across the reviewers. agree is None with no reviewers."""
+    if reports is None:
+        return [], None, None, []
+    settings = rubric_service.load_rubric().get("reviewers", {})
+    ratings, reasons, complete = [], [], bool(reports)
+    for report in reports:
+        rating = next((r for r in report.ratings if r.claim_id == claim.id), None)
+        if report.outcome == "failed":
+            complete = False
+            reasons.append("%s failed: %s" % (report.reviewer, "; ".join(report.problems)))
+        elif rating is None:
+            complete = False
+            reasons.append("%s did not rate this claim" % report.reviewer)
+        else:
+            ratings.append((report.reviewer, rating))
+            reasons.append("%s: severity %d, %s, %s confidence: %s" % (
+                report.reviewer, rating.severity, rating.problem_type, rating.confidence, rating.reason))
+    severities = [r.severity for _, r in ratings]
+    gap = max(severities) - min(severities) if len(severities) >= 2 else None
+    agree = (complete and len(ratings) >= 2 and gap <= int(settings.get("agree_max_gap", 1))
+             and all(r.confidence != "low" for _, r in ratings))
+    if gap is not None and gap >= 2:
+        reasons.append("reviewers disagree by %d severity levels; not averaged" % gap)
+    return ratings, gap, agree, reasons
+
+
 def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: list[DoseFinding],
-                restriction_findings: list[RestrictionFinding] | None = None) -> RoutedClaim:
+                restriction_findings: list[RestrictionFinding] | None = None,
+                reviewer_reports: list[ReviewerReport] | None = None) -> RoutedClaim:
     restriction_findings = restriction_findings or []
     status = judgement.status if judgement and judgement.outcome != "failed" else None
     effective = item_status(claim.role, status)
     signals = high_risk_signals(claim)
+    ratings, gap, agree, reviewer_reasons = _reviewer_view(claim, reviewer_reports)
     severities = [f.severity for f in [*dose_findings, *restriction_findings] if f.severity is not None]
+    severities += [r.severity for _, r in ratings]
     severity = max(severities) if severities else None
-    route, reasons = _first_match(severity, effective, bool(signals),
+    route, reasons = _first_match(severity, effective, bool(signals), reviewer_gap=gap, reviewers_agree=agree,
                                   verified=bool(judgement and judgement.outcome == "verified"))
+    reasons += reviewer_reasons
     if signals:
         reasons.append("high-risk: %s" % "; ".join(signals))
     if effective == "distractor_supported":
@@ -150,7 +197,61 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
     return RoutedClaim(claim_id=claim.id, part=claim.part, option=claim.option, role=claim.role, topic=claim.topic,
                        evidence_status=status, item_status=effective, severity=severity, route=route,
                        reasons=reasons, dose_findings=dose_findings, restriction_findings=restriction_findings,
-                       high_risk_signals=signals)
+                       high_risk_signals=signals,
+                       reviewer_severities={name: r.severity for name, r in ratings},
+                       reviewer_gap=gap, reviewers_agree=agree)
+
+
+def _blind(item: Item, answers: list[BlindAnswer] | None) -> tuple[list[str], list[str]]:
+    """Item routes and reasons from the blind answer pass."""
+    rubric = rubric_service.load_rubric()
+    settings, default = rubric.get("blind_answer", {}), rubric["default_route"]
+    routes, reasons = [], []
+    wrong = [a.answer for a in answers or [] if a.outcome == "ok" and a.answer != item.key]
+    shared = {x for x in wrong if wrong.count(x) >= 2}
+    for a in answers or []:
+        if a.outcome == "failed":
+            routes.append(default)
+            reasons.append("blind answer by %s failed: %s" % (a.reviewer, "; ".join(a.problems)))
+        elif a.answer != item.key:
+            why = "blind answer: %s chose %s, not the key %s (%s confidence): %s" % (
+                a.reviewer, a.answer, item.key, a.confidence, a.explanation)
+            if a.answer in shared:
+                routes.append(settings.get("mismatch_route", "urgent_physician"))
+                why += "; another reviewer chose the same answer"
+            elif a.confidence == "low":
+                routes.append(settings.get("low_confidence_mismatch_route", "urgent_physician"))
+            else:
+                routes.append(settings.get("mismatch_route", "urgent_physician"))
+            reasons.append(why)
+        elif a.also_defensible:
+            routes.append(settings.get("defensible_option_route", "standard_sme"))
+            reasons.append("blind answer: %s chose the key but finds %s also defensible: %s" % (
+                a.reviewer, ", ".join(a.also_defensible), a.explanation))
+    picked = {a.answer for a in answers or [] if a.outcome == "ok"}
+    if len(picked) > 1:
+        reasons.append("blind answers split: %s" % ", ".join(sorted(picked)))
+    return routes, reasons
+
+
+def _omissions(reports: list[ReviewerReport] | None) -> list[tuple[str, str, int]]:
+    """(route, reason, severity) for every omission a reviewer named. Severity is kept as given."""
+    settings = rubric_service.load_rubric().get("omissions", {})
+    urgent_alone = int(settings.get("single_reviewer_urgent_min_severity", 0))
+    floor = int(settings.get("corroborated_min_severity", 99))
+    needed = int(settings.get("corroborating_reviewers", 1))
+    naming = {o.reviewer for r in reports or [] for o in r.omissions if o.severity >= floor}
+    out = []
+    for report in reports or []:
+        for o in report.omissions:
+            reason = "%s says the %s omits: %s (severity %d)" % (o.reviewer, o.part, o.missing, o.severity)
+            if floor <= o.severity < urgent_alone and len(naming) < needed:
+                route = settings.get("single_reviewer_route", "standard_sme")
+                reason += "; only %s named a severity %d+ omission" % (", ".join(sorted(naming)), floor)
+            else:
+                route, _ = _first_match(o.severity, None, False)
+            out.append((route, reason, o.severity))
+    return out
 
 
 def _most_urgent(routes: list[str]) -> str:
@@ -161,8 +262,10 @@ def _most_urgent(routes: list[str]) -> str:
 def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement],
                 dose_findings: list[DoseFinding], reference_findings: list[ReferenceFinding],
                 restriction_findings: list[RestrictionFinding] | None = None,
-                unchecked: list[UncheckedClaim] | None = None) -> ItemReview:
-    """Route every judged claim and every code finding; the item takes the most urgent route."""
+                unchecked: list[UncheckedClaim] | None = None,
+                blind_answers: list[BlindAnswer] | None = None,
+                reviewer_reports: list[ReviewerReport] | None = None) -> ItemReview:
+    """Route every judged claim, code finding and reviewer result; the item takes the most urgent route."""
     restriction_findings = restriction_findings or []
     unchecked = unchecked or []
     skipped = {u.claim_id for u in unchecked}
@@ -176,7 +279,7 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
         doses = _findings_for(claim, part_claims, dose_findings)
         limits = _findings_for(claim, part_claims, restriction_findings)
         attached.update(id(f) for f in [*doses, *limits])
-        routed.append(route_claim(claim, by_claim.get(claim.id), doses, limits))
+        routed.append(route_claim(claim, by_claim.get(claim.id), doses, limits, reviewer_reports))
 
     routes = [r.route for r in routed]
     severities = [r.severity for r in routed if r.severity is not None]
@@ -196,6 +299,17 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
             continue
         reasons.append("item cites %s %s%s" % (r.problem.replace("_", " "), r.doc_id,
                                               "; superseded by %s" % r.superseded_by if r.superseded_by else ""))
+    blind_routes, blind_reasons = _blind(item, blind_answers)
+    routes += blind_routes
+    reasons += blind_reasons
+    for report in reviewer_reports or []:
+        if report.outcome == "failed":
+            routes.append(default)
+            reasons.append("%s harm review failed: %s" % (report.reviewer, "; ".join(report.problems)))
+    for route, reason, severity in _omissions(reviewer_reports):
+        routes.append(route)
+        severities.append(severity)
+        reasons.append(reason)
     if claim_set.status != "ok":
         routes.append(default)
         reasons.append("claim extraction %s: %s" % (claim_set.status, "; ".join(claim_set.problems)))
@@ -206,5 +320,6 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
     return ItemReview(item_id=item.id, item_version=item.version, claim_set=claim_set, judgements=judgements,
                       dose_findings=dose_findings, restriction_findings=restriction_findings,
                       reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
+                      blind_answers=blind_answers or [], reviewer_reports=reviewer_reports or [],
                       risk=max(severities) if severities else None, route=_most_urgent(routes), reasons=reasons,
                       library_version=library_service.library_version())

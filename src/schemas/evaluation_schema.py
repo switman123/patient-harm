@@ -88,6 +88,7 @@ class ItemScore(BaseModel):
     route: str
     route_error: Literal["ok", "under", "over"]
     risk: int | None = None
+    blind_mismatch: bool = False           # a reviewer, without the key, chose another answer
     verified_on_overdue: bool = False      # a judgement marked verified while citing an overdue document
     problems: list[ProblemScore] = Field(default_factory=list)
     evidence: list[EvidenceScore] = Field(default_factory=list)
@@ -106,4 +107,9 @@ class EvaluationReport(BaseModel):
     clean_items_urgent: list[str] = Field(default_factory=list)
     evidence_agreed: int
     evidence_total: int
+    risk_rated: int = 0                    # items with a planted problem and a risk rating
+    risk_exact: int = 0
+    risk_within_one: int = 0
+    risk_below_planted: list[str] = Field(default_factory=list)
+    blind_mismatch_items: list[str] = Field(default_factory=list)
     safety_gate_passed: bool               # no under-routing, no verified-on-overdue

@@ -9,7 +9,7 @@
 | 3 | Code checks and rubric routing | Planted tenfold and unit errors (ITEM-002, ITEM-005) are caught by code | Done |
 | 3b | Age restrictions by code, high-risk signals by code, claim kinds (patient details skipped, with a backstop), committee memo | ITEM-007 and ITEM-008 route urgent; patient details stop reaching content specialists | Done |
 | 3c | Scoring harness (scoring half of step 6, pulled forward) and edge-case items (no weight, overdue source, two drugs in one option) | Every run is scored against ground truth; the safety gate (no under-routing, nothing verified on an overdue source) passes | Done |
-| 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | Next |
+| 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | Done |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -77,3 +77,29 @@ Notes
   agreed 28/29, no clean item urgent, over-routed ITEM-003 (severity 1) and ITEM-010
   (severity 2), safety gate PASSED. ITEM-017 and ITEM-019 keys, which code cannot check, were
   caught by the judge.
+- Step 4: reviewer slots `reviewer_a` (Claude, Foundry) and `reviewer_b` (gpt-5.2-chat, LiteLLM
+  proxy) each run a blind answer (no key) and a harm review; code takes the worst severity, never
+  an average. `evaluate-items --all` 2026-12-04, about 7 minutes, 377 calls, $0.1528 for Claude
+  (the proxy model has no `Pricing` entry, so its cost shows as $0): safety gate PASSED; severity
+  >= 3 urgent 9/9; problems located 21/21; item risk vs planted severity 7/14 exact, 13/14
+  within one, none below planted; 8 claims where reviewers differed by 2+ levels; no reviewer
+  failed. Over-routing grew: 4 clean items urgent (ITEM-001, 004, 014, 016). Three come from the
+  synthetic data itself: the diseases and drugs are invented, so the blind reviewers (answering
+  from their own knowledge, as designed) said so with low confidence and picked other answers.
+  ITEM-004 (a real condition) is urgent because one reviewer listed a severity-3 omission
+  (interim management missing from the rationale). The blind pass can only be calibrated on
+  real items.
+  Calibration (committee-decisions.md section 6): a single low-confidence blind mismatch goes to
+  a standard SME, but two reviewers choosing the same other answer stays urgent at any
+  confidence; a severity 3 omission from one reviewer goes to a standard SME, a severity 4 one
+  or severity 3+ from both stays urgent; the harm review prompt now says a rationale is not a
+  management guideline. Rerouting the first run (routing only) moved ITEM-004 off urgent.
+  Live rerun 2026-12-04, 389 calls, $0.1607 for Claude: gate PASSED; severity >= 3 urgent 9/9;
+  located 21/21; evidence 28/29; risk 7/14 exact, 13/14 within one; omissions named fell from
+  47 to 24 and claims with a 2+ level gap from 8 to 5; no reviewer failed. Clean items urgent:
+  ITEM-014 only (both reviewers, unsure, chose the same other answer on an invented disease;
+  reviewer_a also rated the key severity 3). ITEM-001, 004 and 013 were logged for sampled audit.
+  ITEM-016 went to a standard SME under the new single low-confidence rule. Run-to-run variation
+  is real: ITEM-001's blind answers matched the key this time. ITEM-010 (planted severity 2) was
+  rated 1 by both reviewers, below planted, but still routed urgent by code (a contradicted
+  high-risk vaccine claim): the reviewers can under-rate, which is why code floors stay.

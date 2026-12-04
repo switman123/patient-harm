@@ -1,8 +1,11 @@
 """Item review pipeline: the order of stages and what happens when one fails.
 
 Plain Python, not an LLM coordinator. Stages: code checks on the item text (dose and unit math,
-age restrictions, reference status; no model), claim extraction, judging each claim against the evidence library,
-then rubric routing in code. The blind answer pass and second reviewer arrive in step 4.
+age restrictions, reference status; no model); the blind answer pass by every reviewer, which
+runs alongside claim extraction and judging because it needs neither; harm review of the judged
+claims by every reviewer, independently and in parallel; then rubric routing in code.
+Reviewers are the rubric's "reviewers.slots" (reviewer_a: Claude; reviewer_b: a second vendor
+through the LiteLLM proxy).
 
 The code checks run first and do not depend on any model call, so a planted dose error is
 found and routed even when extraction or every judge call fails.
@@ -15,18 +18,23 @@ Failure policy (hard rule: a failed or refused model call is never "no finding")
   - The same for one claim's judge: its ClaimJudgement is "failed" with status None (never
     not_found), and the other claims are still judged. Claims are judged in parallel
     (Pipeline:MaxWorkers); each gets its own ToolSession, and the UsageTracker is thread-safe.
+  - The same for one reviewer's blind answer or harm review: it is recorded as "failed" with
+    the reason, the other reviewer's result is kept, and routing sends the item to a person.
+    Reviewers are workers: no reviewer failure aborts the run.
 """
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
-from agents import claim_extraction_agent, claim_judge_agent
+from agents import blind_answer_agent, claim_extraction_agent, claim_judge_agent, harm_reviewer_agent
 from checks.citation_check import build_judgement
 from checks import dose_check, reference_check, restriction_check, routing
 from checks.claim_validation import build_claim_set
+from checks.reviewer_validation import build_blind_answer, build_reviewer_report
 from schemas.claim_schema import Claim, ClaimSet
 from schemas.judgement_schema import ClaimJudgement
-from schemas.review_schema import ItemReview, UncheckedClaim
+from schemas.review_schema import DoseFinding, ItemReview, RestrictionFinding, UncheckedClaim
+from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from schemas.item_schema import Item
 from services import library_service, rubric_service
 from tools.library_tools import ToolSession
@@ -126,16 +134,83 @@ def select_for_judging(claims: list[Claim]) -> tuple[list[Claim], list[Unchecked
     return to_judge, unchecked
 
 
-def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_client=None) -> ItemReview:
-    """Code checks, extraction, judging and routing for one item. Raises only LLMConfigError."""
+def reviewer_slots() -> list[str]:
+    return list(rubric_service.load_rubric().get("reviewers", {}).get("slots", []))
+
+
+def reviewer_clients() -> dict:
+    """One client per reviewer slot. A configuration error here aborts the run (LLMConfigError)."""
+    return {slot: llm_clients.get_llm_client(slot) for slot in reviewer_slots()}
+
+
+def blind_answer(item: Item, reviewer: str, tracker: UsageTracker, client) -> BlindAnswer:
+    """One reviewer's blind answer. Raises only LLMConfigError."""
+    model = llm_clients.get_agent_model(reviewer)
+    try:
+        raw = blind_answer_agent.answer(item, reviewer, client, tracker)
+    except _ITEM_FAILURES as exc:
+        logger.error("blind answer by %s failed for %s: %s: %s", reviewer, item.id, type(exc).__name__, exc)
+        return BlindAnswer(reviewer=reviewer, model=model, outcome="failed",
+                           problems=["call failed (%s): %s" % (type(exc).__name__, exc)])
+    return build_blind_answer(item, reviewer, raw, model)
+
+
+def code_finding_notes(dose_findings: list[DoseFinding], restriction_findings: list[RestrictionFinding]) -> list[str]:
+    """Code's findings in words, for the reviewers. Only those with a problem."""
+    notes = []
+    for f in dose_findings:
+        if f.problems:
+            where = "%s %s" % (f.part, f.option) if f.option else f.part
+            notes.append("%s: %s stated %s, expected %s: %s" % (where, f.text, f.stated, f.expected, ", ".join(f.problems)))
+    for f in restriction_findings:
+        if f.problems:
+            where = "%s %s" % (f.part, f.option) if f.option else f.part
+            notes.append("%s: %s: %s (%s)" % (where, f.drug, ", ".join(f.problems), "; ".join(f.notes)))
+    return notes
+
+
+def harm_review(item: Item, claims: list[Claim], judgements: list[ClaimJudgement], notes: list[str],
+                reviewer: str, tracker: UsageTracker, client) -> ReviewerReport:
+    """One reviewer's harm review of the judged claims. Raises only LLMConfigError."""
+    model, sha = llm_clients.get_agent_model(reviewer), harm_reviewer_agent.prompt_sha256()
+    by_id = {j.claim_id: j for j in judgements}
+    try:
+        raw = harm_reviewer_agent.review(item, claims, by_id, notes, reviewer, client, tracker)
+    except _ITEM_FAILURES as exc:
+        logger.error("harm review by %s failed for %s: %s: %s", reviewer, item.id, type(exc).__name__, exc)
+        return ReviewerReport(reviewer=reviewer, model=model, outcome="failed", prompt_sha256=sha,
+                              unrated_claim_ids=[c.id for c in claims],
+                              problems=["call failed (%s): %s" % (type(exc).__name__, exc)])
+    report = build_reviewer_report(claims, reviewer, raw, model, sha)
+    if report.problems:
+        logger.warning("harm review by %s for %s: %s", reviewer, item.id, "; ".join(report.problems))
+    return report
+
+
+def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_client=None,
+                reviewers: dict | None = None) -> ItemReview:
+    """Code checks, blind answers, extraction, judging, harm review and routing for one item.
+
+    `reviewers` maps slot -> client; None builds them from config, {} runs no reviewers (as
+    before step 4). Raises only LLMConfigError.
+    """
+    reviewers = reviewer_clients() if reviewers is None else reviewers
     dose_findings = dose_check.check_item(item)
     restriction_findings = restriction_check.check_item(item)
     reference_findings = reference_check.check_item(item)
-    claim_set = extract_claims(item, tracker, extract_client)
-    to_judge, unchecked = select_for_judging(claim_set.claims)
-    judgements = judge_claims(to_judge, tracker, judge_client)
+    with ThreadPoolExecutor(max_workers=max(1, len(reviewers))) as pool:
+        blind = [pool.submit(blind_answer, item, slot, tracker, client) for slot, client in reviewers.items()]
+        claim_set = extract_claims(item, tracker, extract_client)
+        to_judge, unchecked = select_for_judging(claim_set.claims)
+        judgements = judge_claims(to_judge, tracker, judge_client)
+        blind_answers = [f.result() for f in blind]
+        reports = None
+        if reviewers:
+            notes = code_finding_notes(dose_findings, restriction_findings)
+            reports = [f.result() for f in [pool.submit(harm_review, item, to_judge, judgements, notes, slot, tracker,
+                                                        client) for slot, client in reviewers.items()]]
     review = routing.review_item(item, claim_set, judgements, dose_findings, reference_findings,
-                                 restriction_findings, unchecked)
+                                 restriction_findings, unchecked, blind_answers, reports)
     logger.info("%s v%d routed to %s (risk %s)", item.id, item.version, review.route, review.risk)
     return review
 
@@ -143,4 +218,5 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
 def review_items(items: list[Item], tracker: UsageTracker) -> list[ItemReview]:
     extract_client = llm_clients.get_llm_client(claim_extraction_agent.AGENT)
     judge_client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
-    return [review_item(item, tracker, extract_client, judge_client) for item in items]
+    reviewers = reviewer_clients()
+    return [review_item(item, tracker, extract_client, judge_client, reviewers) for item in items]

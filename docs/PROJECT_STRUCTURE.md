@@ -12,24 +12,27 @@ patient-harm/
 ├── src/                       package root: imports are `from utils...`, never `from src...`
 │   ├── main_harm_review_cli.py   entry point; the only place logging is configured
 │   ├── agents/                <domain>_agent.py, one role = one module = one prompt
-│   │                          claim_extraction_agent.py (step 1), claim_judge_agent.py (step 2)
+│   │                          claim_extraction_agent.py (step 1), claim_judge_agent.py (step 2),
+│   │                          blind_answer_agent.py, harm_reviewer_agent.py (step 4)
 │   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy
 │   │                          pipeline_item_review.py (extraction, then judging in parallel)
 │   ├── checks/                deterministic rules: dose and unit math, reference status,
 │   │                          routing, worst-severity aggregation. Never a model.
 │   │                          quote_check.py (word for word), claim_validation.py (step 1),
 │   │                          citation_check.py (step 2), dose_check.py, reference_check.py,
-│   │                          routing.py (step 3), restriction_check.py, item_text.py (step 3b)
+│   │                          routing.py (step 3), restriction_check.py, item_text.py (step 3b),
+│   │                          reviewer_validation.py (step 4)
 │   ├── evaluation/            item_scoring.py (step 3c): scores a run against planted ground truth;
 │   │                          the only code that reads expected_findings.json
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
 │   │                          library_tools.py (search_library, get_document, ToolSession)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)
-│   ├── schemas/               Pydantic contracts: item, claim, judgement, review, library, comment, evaluation
+│   ├── schemas/               Pydantic contracts: item, claim, judgement, review, reviewer, library, comment, evaluation
 │   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later),
 │   │                          rubric_service (reads configs/rubric.json), library_service
-│   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md
+│   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md,
+│   │                          03_blind_answer.md, 04_harm_review.md
 │   └── utils/
 │       ├── config_loader.py   the `config` singleton; the only reader of CONFIG_DIR
 │       ├── llm_clients.py     the ONLY app-facing model entry point; provider per agent

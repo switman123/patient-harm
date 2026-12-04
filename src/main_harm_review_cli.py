@@ -220,15 +220,19 @@ def cmd_review_items(args) -> int:
                                                             len(r.routed_claims)))
             for reason in r.reasons:
                 print("  item: %s" % reason)
+            if r.blind_answers:
+                print("  blind answers: %s" % ", ".join(
+                    "%s=%s" % (a.reviewer, a.answer if a.outcome == "ok" else "FAILED") for a in r.blind_answers))
             if r.unchecked_claims:
                 print("  not judged (patient details): %s" % ", ".join(
                     u.claim_id.rsplit("-", 1)[-1] for u in r.unchecked_claims))
             for c in r.routed_claims:
-                if args.verbose or c.route != "standard_sme" or c.severity is not None:
+                if args.verbose or c.route != "standard_sme" or (c.severity or 0) >= 2:
                     where = "%s %s" % (c.part, c.option) if c.option else c.part
+                    by = "/".join(str(v) for v in c.reviewer_severities.values())
                     print("  %-4s %-13s %-18s %-13s sev=%-4s %s" % (
                         c.claim_id.rsplit("-", 1)[-1], where, c.route, c.item_status or "-",
-                        "-" if c.severity is None else c.severity, " | ".join(c.reasons)))
+                        ("-" if c.severity is None else str(c.severity)) + (" (%s)" % by if by else ""), " | ".join(c.reasons)))
         counts = {}
         for r in reviews:
             counts[r.route] = counts.get(r.route, 0) + 1
@@ -255,6 +259,11 @@ def _print_report(report) -> None:
                                                                  report.severe_items_total))
     print("problems located: %d/%d   evidence agreed: %d/%d" % (report.problems_located, report.problems_total,
                                                                 report.evidence_agreed, report.evidence_total))
+    if report.risk_rated:
+        print("risk vs planted severity: %d/%d exact, %d/%d within one level; below planted: %s" % (
+            report.risk_exact, report.risk_rated, report.risk_within_one, report.risk_rated,
+            ", ".join(report.risk_below_planted) or "none"))
+    print("blind answer differed from the key: %s" % (", ".join(report.blind_mismatch_items) or "none"))
     print("under-routed: %s" % (", ".join(report.under_routed) or "none"))
     print("over-routed: %s" % (", ".join(report.over_routed) or "none"))
     print("clean items routed urgent: %s" % (", ".join(report.clean_items_urgent) or "none"))

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from schemas.claim_schema import ClaimSet
 from schemas.judgement_schema import ClaimJudgement
+from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 
 DoseProblem = Literal["unit_error", "tenfold_overdose", "exceeds_max", "overdose", "underdose",
                       "below_min_age", "correct_dose_presented_as_wrong", "not_checked", "rule_overdue"]
@@ -72,12 +73,15 @@ class RoutedClaim(BaseModel):
     topic: str
     evidence_status: str | None = None   # as the judge said it, about the proposition
     item_status: str | None = None       # what that means for the item, given the claim's role
-    severity: int | None = None          # code floor so far; reviewers add theirs in step 4
+    severity: int | None = None          # worst of the code floor and every reviewer's rating
     route: Route
     reasons: list[str] = Field(default_factory=list)
     dose_findings: list[DoseFinding] = Field(default_factory=list)
     restriction_findings: list[RestrictionFinding] = Field(default_factory=list)
     high_risk_signals: list[str] = Field(default_factory=list)
+    reviewer_severities: dict[str, int] = Field(default_factory=dict)
+    reviewer_gap: int | None = None
+    reviewers_agree: bool | None = None  # None: no reviewer pass ran
 
 
 class UncheckedClaim(BaseModel):
@@ -98,6 +102,8 @@ class ItemReview(BaseModel):
     reference_findings: list[ReferenceFinding] = Field(default_factory=list)
     routed_claims: list[RoutedClaim] = Field(default_factory=list)
     unchecked_claims: list[UncheckedClaim] = Field(default_factory=list)
+    blind_answers: list[BlindAnswer] = Field(default_factory=list)
+    reviewer_reports: list[ReviewerReport] = Field(default_factory=list)
     risk: int | None = None              # worst known severity; None means not yet rated, never "safe"
     route: Route                         # the most urgent route among the claims and item findings
     reasons: list[str] = Field(default_factory=list)

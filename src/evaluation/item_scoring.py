@@ -15,6 +15,9 @@ What is measured, and why these and not a single accuracy number:
     review) are listed but do not count, because they say "look here", not "this is wrong".
   - Whether the judge reached the planted evidence status citing the planted document.
   - Whether any judgement was marked verified while citing an overdue document (must be none).
+  - Item risk (worst of code and reviewer severities) against the planted severity, and which
+    items a blind reviewer answered differently from the key. Reported, not gated: expert
+    raters themselves agree only moderately on severity, and routing is what the gate protects.
 The safety gate fails on any under-routing or verified-on-overdue.
 """
 
@@ -89,7 +92,8 @@ def reroute(review: ItemReview) -> ItemReview:
     """Rerun code checks and routing on a saved run, reusing its claims and judgements (no model call).
 
     Lets a rubric or code-check change be measured on a paid-for run at no model cost. The item
-    must still be in the configured item source; the patient-detail selection is kept as saved.
+    must still be in the configured item source; the patient-detail selection, blind answers
+    and reviewer ratings are kept as saved (a run from before step 4 has none).
     """
     from checks import dose_check, reference_check, restriction_check
     from services import item_bank_service
@@ -97,7 +101,13 @@ def reroute(review: ItemReview) -> ItemReview:
     item = item_bank_service.get_item(review.item_id)
     return routing.review_item(item, review.claim_set, review.judgements, dose_check.check_item(item),
                                reference_check.check_item(item), restriction_check.check_item(item),
-                               review.unchecked_claims)
+                               review.unchecked_claims, review.blind_answers,
+                               review.reviewer_reports if review.reviewer_reports else None)
+
+
+def _key(review: ItemReview) -> str:
+    from services import item_bank_service
+    return item_bank_service.get_item(review.item_id).key
 
 
 def score_item(review: ItemReview, expected: ExpectedItem) -> ItemScore:
@@ -118,6 +128,7 @@ def score_item(review: ItemReview, expected: ExpectedItem) -> ItemScore:
                                      signals=strong + ["weak: %s" % w for w in weak]))
     return ItemScore(item_id=review.item_id, planted_severity=planted, expected_route=expected_route,
                      route=review.route, route_error=route_error, risk=review.risk,
+                     blind_mismatch=any(a.outcome == "ok" and a.answer != _key(review) for a in review.blind_answers),
                      verified_on_overdue=_verified_on_overdue(review), problems=problems,
                      evidence=[_evidence(review, e) for e in expected.evidence])
 
@@ -131,6 +142,7 @@ def score_run(reviews: list[ItemReview], expected: dict[str, ExpectedItem] | Non
     evidence = [e for s in scores for e in s.evidence]
     under = [s.item_id for s in scores if s.route_error == "under"]
     overdue = [s.item_id for s in scores if s.verified_on_overdue]
+    rated = [s for s in scores if s.planted_severity is not None and s.risk is not None]
     return EvaluationReport(
         library_version=library_service.library_version(), as_of=library_service.as_of().isoformat(),
         items=scores, problems_located=sum(p.located for p in problems), problems_total=len(problems),
@@ -139,4 +151,8 @@ def score_run(reviews: list[ItemReview], expected: dict[str, ExpectedItem] | Non
         clean_items_urgent=[s.item_id for s in scores if not expected[s.item_id].problems
                             and s.route == "urgent_physician"],
         evidence_agreed=sum(e.agreed for e in evidence), evidence_total=len(evidence),
+        risk_rated=len(rated), risk_exact=sum(s.risk == s.planted_severity for s in rated),
+        risk_within_one=sum(abs(s.risk - s.planted_severity) <= 1 for s in rated),
+        risk_below_planted=[s.item_id for s in rated if s.risk < s.planted_severity],
+        blind_mismatch_items=[s.item_id for s in scores if s.blind_mismatch],
         safety_gate_passed=not under and not overdue)

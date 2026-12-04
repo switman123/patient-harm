@@ -105,3 +105,48 @@ Draft cycles used for the synthetic library:
 | Other society guideline | 5 years from publication | |
 
 Decisions needed: the cycle for each document type, and who owns each source.
+
+## 6. Two reviewers and the blind answer
+
+Settings: `"reviewers"`, `"blind_answer"` and `"omissions"` in `configs/rubric.json`
+
+Two reviewer models from different vendors (`reviewer_a`: Claude on Foundry; `reviewer_b`:
+gpt-5.2-chat on ABP's LiteLLM proxy) each do two passes, independently:
+
+- **Blind answer**: answer the item from the stem and options only, never seeing the key.
+- **Harm review**: grade every judged claim (problem type, severity 0 to 4, confidence) with the
+  library evidence and code's dose and age findings in front of them, and name any
+  safety-critical omission.
+
+How code combines them (never averaged):
+
+| Situation | Draft rule |
+| --- | --- |
+| Reviewers rate a claim differently | The claim takes the worst rating |
+| Ratings differ by 2 or more levels | Standard SME at least, with the reason |
+| Logged for sampled audit | Only if both rated it, neither with low confidence, within `agree_max_gap` (1), and the evidence is verified |
+| A reviewer fails or skips a claim | Never logged; the item goes to a person with the reason |
+| A blind reviewer picks a different answer from the key, medium or high confidence | `mismatch_route`: urgent physician |
+| Two or more blind reviewers pick the same other answer, any confidence | `mismatch_route`: urgent physician |
+| One blind reviewer picks a different answer with low confidence | `low_confidence_mismatch_route`: standard SME |
+| A blind reviewer picks the key but finds another option equally defensible | `defensible_option_route`: standard SME |
+| A reviewer names a severity 4 omission | Urgent physician |
+| Both reviewers name a severity 3+ omission on the item (not necessarily the same one) | Urgent physician |
+| Only one reviewer names a severity 3 omission | `single_reviewer_route`: standard SME |
+| Any omission | Counts toward item risk at the severity the reviewer gave |
+
+Every row still sends the item to a person; the confidence and corroboration rules only choose
+between an urgent physician and a standard SME. Without the `"omissions"` section every omission
+routes by its severity, and without `low_confidence_mismatch_route` every mismatch is urgent.
+
+Why: on synthetic items the diseases and drugs are invented, so a model answering blind mostly
+says "I do not recognise this" with low confidence and guesses. A single unsure guess is a
+weak wrong-key signal; two vendors independently agreeing on another answer is the strongest
+one we have. For omissions, one reviewer asked for interim management in a rationale (ITEM-004),
+which an exam rationale need not cover; the prompt now says so, and a single severity 3
+omission no longer pages a physician. A single severity 4 omission still does: catching what
+the other vendor missed is why there are two.
+
+Decisions needed: the blind rules once measured on real items (synthetic items cannot settle
+them); whether omission corroboration should be per item or per gap; `agree_max_gap`; and
+whether low confidence alone should block logging.
