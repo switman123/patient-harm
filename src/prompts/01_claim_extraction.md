@@ -15,6 +15,11 @@ What to extract from each part
 Fields for each claim
 - part: "stem", "option" or "rationale".
 - option: the option letter when part is "option"; otherwise "".
+- kind: one of
+  - "scenario": a bare detail about the patient with nothing a guideline could judge: age, weight, sex, a symptom, an exam or test finding, a diagnosis already made. Only stem claims can be "scenario".
+  - "care": anything done to or around the patient, even when the stem mentions it only as background: sleep position or place, bedding, feeding, a medicine or dose already given, a procedure, supervision, the home or care setting.
+  - "assertion": every option claim, every rationale claim, and any stem statement presented as clinically true.
+  If you are not sure whether a stem detail is "scenario" or "care", choose "care". Unchecked care is the costly mistake.
 - topic: the one best fit from the allowed list. Use "dosing" for any amount, route, frequency or duration of a drug, and "immunization" for any vaccine or schedule.
 - proposition: the claim in plain, neutral words. No hedging, no judgment, no words like "correct", "incorrect", "best", "should" unless the item itself uses them.
 - quote: an exact, contiguous span copied character for character from that part of the item that the claim comes from. Do not paraphrase, fix typos, change numbers or units, or join separate sentences. Code rejects any quote that is not in the item word for word.

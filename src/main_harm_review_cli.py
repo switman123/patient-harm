@@ -152,12 +152,13 @@ def _items(args):
 
 def cmd_check_doses(args) -> int:
     """OFFLINE: dose, unit and reference checks by code only. No model is called."""
-    from checks import dose_check, reference_check
+    from checks import dose_check, reference_check, restriction_check
 
     flagged = False
     for item in _items(args):
         doses, refs = dose_check.check_item(item), reference_check.check_item(item)
-        if not doses and not refs:
+        limits = restriction_check.check_item(item)
+        if not doses and not refs and not limits:
             continue
         print("\n%s v%d" % (item.id, item.version))
         for f in doses:
@@ -169,11 +170,36 @@ def cmd_check_doses(args) -> int:
             for n in f.notes:
                 print("                note: %s" % n)
             flagged = flagged or f.severity is not None
+        for f in limits:
+            where = "%s %s" % (f.part, f.option) if f.option else f.part
+            print("  %-13s age limit %-17s %s%s" % (where, f.drug, ", ".join(f.problems),
+                                                     "  [severity %d]" % f.severity if f.severity is not None else ""))
+            for n in f.notes:
+                print("                note: %s" % n)
+            flagged = flagged or f.severity is not None or "age_unknown" in f.problems
         for r in refs:
-            print("  reference     %s is %s%s" % (r.doc_id, r.problem.replace("_", " "),
-                                                "; superseded by %s" % r.superseded_by if r.superseded_by else ""))
+            print("  reference     %s is %s%s%s" % (r.doc_id, r.problem.replace("_", " "),
+                                                  "; superseded by %s" % r.superseded_by if r.superseded_by else "",
+                                                  " (due %s)" % r.review_due if r.review_due else ""))
             flagged = True
     return 1 if flagged else 0
+
+
+def cmd_library_status(_args) -> int:
+    """OFFLINE: every library document with its status and review date. Exits 1 if any is overdue."""
+    from services import library_service
+
+    on = library_service.as_of()
+    print("library %s as of %s" % (library_service.library_version(), on))
+    overdue = 0
+    for d in library_service.load_library().documents:
+        late = library_service.is_overdue(d, on)
+        overdue += late
+        print("  %-8s %-10s due %-10s %-8s %s%s" % (
+            d.id, d.status, d.review_due or "-", "OVERDUE" if late else "", d.source,
+            "  -> %s" % d.superseded_by if d.superseded_by else ""))
+    print("%d overdue" % overdue)
+    return 1 if overdue else 0
 
 
 def cmd_review_items(args) -> int:
@@ -194,6 +220,9 @@ def cmd_review_items(args) -> int:
                                                             len(r.routed_claims)))
             for reason in r.reasons:
                 print("  item: %s" % reason)
+            if r.unchecked_claims:
+                print("  not judged (patient details): %s" % ", ".join(
+                    u.claim_id.rsplit("-", 1)[-1] for u in r.unchecked_claims))
             for c in r.routed_claims:
                 if args.verbose or c.route != "standard_sme" or c.severity is not None:
                     where = "%s %s" % (c.part, c.option) if c.option else c.part
@@ -229,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
     doses.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     doses.add_argument("--all", action="store_true", help="every item from the configured source")
     doses.set_defaults(func=cmd_check_doses)
+    sub.add_parser("library-status", help="OFFLINE: library documents, status and review dates"
+                   ).set_defaults(func=cmd_library_status)
     review = sub.add_parser("review-items", help="LIVE: code checks, claims, judging and rubric routing")
     review.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     review.add_argument("--all", action="store_true", help="every item from the configured source")

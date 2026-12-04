@@ -91,12 +91,14 @@ def test_dose_math_variants(option, problems):
 def test_no_weight_means_absolute_doses_are_not_checked():
     [f] = dose_check.check_item(item("A child has synthetic otitis. What zorvamycin regimen?",
                                      {"A": "60 mg twice daily", "B": "none"}, "A"))
-    assert not f.matches and not f.problems and f.severity is None and "no weight" in f.expected
+    assert not f.matches and f.problems == ["not_checked"] and f.severity is None and "no weight" in f.expected
 
 
 def test_rule_is_not_applied_to_a_different_indication_or_unknown_drug():
-    assert dose_check.check_item(item("A 12 kg child has a rash. Zorvamycin dose?", {"A": "600 mg", "B": "x"}, "A")) == []
-    assert dose_check.check_item(item(ZORV.replace("zorvamycin", "quorbex"), {"A": "600 mg", "B": "x"}, "A")) == []
+    """No rule is applied; the keyed dose is recorded as not checked so a person sees it."""
+    for stem in ["A 12 kg child has a rash. Zorvamycin dose?", ZORV.replace("zorvamycin", "quorbex")]:
+        [f] = dose_check.check_item(item(stem, {"A": "600 mg", "B": "x"}, "A"))
+        assert f.problems == ["not_checked"] and f.rule_doc_id == "" and f.severity is None
 
 
 # --- reference status --------------------------------------------------------------------
@@ -136,7 +138,9 @@ def test_item_status_reads_evidence_through_the_claims_role(role, status, expect
     (claim(1, "key", "B", "presented_as_correct"), "contradicted", "urgent_physician"),
     (claim(2, "distractor", "A", "presented_as_wrong"), "contradicted", "standard_sme"),
     (claim(3, "distractor", "A", "presented_as_wrong"), "supported", "standard_sme"),
-    (claim(4, "key", "B", "presented_as_correct", topic="diagnosis"), "contradicted", "standard_sme"),
+    (claim(4, "key", "D", "presented_as_correct", topic="diagnosis", quote="No therapy is ever indicated"),
+     "contradicted", "standard_sme"),
+    (claim(8, "key", "B", "presented_as_correct", topic="diagnosis"), "contradicted", "urgent_physician"),
     (claim(5, "stem", None, "presented_as_correct", topic="diagnosis"), "not_found", "content_specialist"),
     (claim(6, "key", "B", "presented_as_correct", topic="immunization"), "conflicting", "urgent_physician"),
     (claim(7, "key", "B", "presented_as_correct", topic="diagnosis"), "supported", "standard_sme"),
@@ -185,7 +189,7 @@ def test_failed_extraction_still_routes_on_code_findings():
     cs = ClaimSet(item_id="ITEM-005", item_version=1, status="failed", problems=["extraction call failed"])
     review = routing.review_item(it, cs, [], dose_check.check_item(it), [])
     assert review.route == "urgent_physician" and review.risk == 4
-    assert any("unclaimed dose finding in key" in r for r in review.reasons)
+    assert any("unclaimed code finding in key" in r for r in review.reasons)
     assert any("claim extraction failed" in r for r in review.reasons)
 
 

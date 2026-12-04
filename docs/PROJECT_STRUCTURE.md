@@ -19,7 +19,7 @@ patient-harm/
 │   │                          routing, worst-severity aggregation. Never a model.
 │   │                          quote_check.py (word for word), claim_validation.py (step 1),
 │   │                          citation_check.py (step 2), dose_check.py, reference_check.py,
-│   │                          routing.py (step 3)
+│   │                          routing.py (step 3), restriction_check.py, item_text.py (step 3b)
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
 │   │                          library_tools.py (search_library, get_document, ToolSession)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
@@ -42,7 +42,7 @@ patient-harm/
 │   ├── raw/synthetic/         items, library, comments, expected_findings (all invented)
 │   ├── interim/  processed/  external/
 ├── references/{sql,postman}/  SQL for the item bank goes in references/sql when built
-├── docs/                      build-plan.md, PROJECT_STRUCTURE.md (plan .docx is gitignored)
+├── docs/                      build-plan.md, PROJECT_STRUCTURE.md, committee-decisions.md (plan .docx is gitignored)
 ├── notebooks/  reports/figures/  diagrams/  trained_models/  logs/
 ├── Docker/                    Dockerfile (+ msodbcsql18 for SQL Server) and entrypoint.sh
 ├── environment.yml            conda env `patient-harm`; installs requirements.txt

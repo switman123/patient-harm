@@ -45,11 +45,12 @@ def output_schema(item: Item, topics: list[str]) -> dict:
                     "properties": {
                         "part": {"type": "string", "enum": ["stem", "option", "rationale"]},
                         "option": {"type": "string", "enum": sorted(item.options) + [""]},
+                        "kind": {"type": "string", "enum": ["scenario", "care", "assertion"]},
                         "topic": {"type": "string", "enum": list(topics)},
                         "proposition": {"type": "string"},
                         "quote": {"type": "string"},
                     },
-                    "required": ["part", "option", "topic", "proposition", "quote"],
+                    "required": ["part", "option", "kind", "topic", "proposition", "quote"],
                     "additionalProperties": False,
                 },
             },

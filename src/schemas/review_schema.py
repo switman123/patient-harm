@@ -13,7 +13,7 @@ from schemas.claim_schema import ClaimSet
 from schemas.judgement_schema import ClaimJudgement
 
 DoseProblem = Literal["unit_error", "tenfold_overdose", "exceeds_max", "overdose", "underdose",
-                      "below_min_age", "correct_dose_presented_as_wrong"]
+                      "below_min_age", "correct_dose_presented_as_wrong", "not_checked", "rule_overdue"]
 
 
 class DoseFinding(BaseModel):
@@ -36,11 +36,29 @@ class DoseFinding(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class RestrictionFinding(BaseModel):
+    """A restricted drug named in one sentence of an item, checked against the patient's age."""
+
+    item_id: str
+    part: Literal["stem", "key", "distractor", "rationale"]
+    option: str | None = None
+    text: str                        # the sentence that names the drug
+    drug: str
+    doc_id: str
+    quote: str                       # the library sentence stating the limit
+    min_age_months: float
+    patient_age_months: float | None = None
+    problems: list[Literal["below_min_age", "age_unknown"]] = Field(default_factory=list)
+    severity: int | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
 class ReferenceFinding(BaseModel):
     item_id: str
     doc_id: str
-    problem: Literal["unknown_document", "retired"]
+    problem: Literal["unknown_document", "retired", "overdue_for_review"]
     superseded_by: str | None = None
+    review_due: str | None = None
 
 
 Route = Literal["urgent_physician", "standard_sme", "content_specialist", "logged_with_sampled_audit"]
@@ -58,6 +76,16 @@ class RoutedClaim(BaseModel):
     route: Route
     reasons: list[str] = Field(default_factory=list)
     dose_findings: list[DoseFinding] = Field(default_factory=list)
+    restriction_findings: list[RestrictionFinding] = Field(default_factory=list)
+    high_risk_signals: list[str] = Field(default_factory=list)
+
+
+class UncheckedClaim(BaseModel):
+    """A scenario claim not sent to the judge. Listed so a reader sees what was skipped and why."""
+
+    claim_id: str
+    proposition: str
+    reason: str
 
 
 class ItemReview(BaseModel):
@@ -66,8 +94,10 @@ class ItemReview(BaseModel):
     claim_set: ClaimSet
     judgements: list[ClaimJudgement] = Field(default_factory=list)
     dose_findings: list[DoseFinding] = Field(default_factory=list)
+    restriction_findings: list[RestrictionFinding] = Field(default_factory=list)
     reference_findings: list[ReferenceFinding] = Field(default_factory=list)
     routed_claims: list[RoutedClaim] = Field(default_factory=list)
+    unchecked_claims: list[UncheckedClaim] = Field(default_factory=list)
     risk: int | None = None              # worst known severity; None means not yet rated, never "safe"
     route: Route                         # the most urgent route among the claims and item findings
     reasons: list[str] = Field(default_factory=list)

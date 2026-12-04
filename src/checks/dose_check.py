@@ -11,10 +11,12 @@ What it reads, deliberately narrow so a miss is visible rather than a wrong gues
     "every 6 hours", "once weekly"); per-kg doses: "<n> mg/kg[/day|/dose| per day| per dose]";
   - the drug: a dose-rule drug named in that sentence, else the only one named in the item;
   - the rule: only one whose indication words all appear in the item, active preferred;
-  - age: "<n>-day|week|month|year-old" in the stem, checked against the rule's min_age_months.
-    A dose for a patient below that age is "below_min_age" whatever the number, and is never
-    a "correct dose presented as wrong".
-A retired rule is still applied but marked not authoritative and given no severity.
+  - age: "<n>-day|week|month|year-old" in the stem, checked against the library's restrictions
+    for the drug (schemas/library_schema.DrugRestriction). A dose for a patient below that age is
+    "below_min_age" whatever the number, and is never a "correct dose presented as wrong".
+A retired rule is still applied but marked not authoritative and given no severity. A rule
+from a document past its review date still raises every flag, but a dose that matches it is
+"rule_overdue" rather than a match: stale evidence can raise a flag, never clear one.
 
 Severity floors and the match tolerance come from configs/rubric.json "dose_check" (drafts).
 A floor applies only where the item presents the dose as correct; a wrong dose in a distractor
@@ -25,19 +27,17 @@ its own problem because it means the item may have two right answers.
 import math
 import re
 
+from checks.item_text import NUM as _NUM
+from checks.item_text import UNIT as _UNIT
+from checks.item_text import DOSE, age_months, full_text, names, segments, weight_kg
 from schemas.item_schema import Item
 from schemas.library_schema import DoseRule, LibraryDocument
 from schemas.review_schema import DoseFinding
 from services import library_service, rubric_service
 
 _MCG_PER = {"mcg": 1.0, "µg": 1.0, "mg": 1000.0, "g": 1_000_000.0}
-_NUM = r"(\d+(?:\.\d+)?)"
-_UNIT = r"(mcg|µg|mg|g)"
 _PER_KG = re.compile(_NUM + r"\s*" + _UNIT + r"\s*/\s*kg(?:\s*/\s*(day|dose)|\s+per\s+(day|dose))?", re.I)
 _ABSOLUTE = re.compile(r"(?<![\w./])" + _NUM + r"\s*" + _UNIT + r"\b(?!\s*/)", re.I)
-_WEIGHT = re.compile(r"weigh(?:s|ing)?\s+" + _NUM + r"\s*kg\b", re.I)
-_ANY_KG = re.compile(r"(?<!/)\b" + _NUM + r"\s*kg\b", re.I)
-_SENTENCE = re.compile(r"(?<=[.!?])\s+")
 # Most specific first. Value is doses per day; None means a single dose.
 _FREQUENCIES = [
     (re.compile(r"\bevery\s+(\d+)\s+hours?\b", re.I), lambda m: 24 / int(m.group(1))),
@@ -50,8 +50,6 @@ _FREQUENCIES = [
     (re.compile(r"\bsingle\b", re.I), lambda m: None),
 ]
 _STOP = {"and", "or", "for", "the", "of", "with", "in"}
-_AGE = re.compile(_NUM + r"[- ](day|week|month|year)s?[- ]old\b", re.I)
-_MONTHS_PER = {"day": 1 / 30.4, "week": 7 / 30.4, "month": 1.0, "year": 12.0}
 
 
 def _settings() -> tuple[float, dict]:
@@ -59,41 +57,13 @@ def _settings() -> tuple[float, dict]:
     return float(section.get("tolerance", 0.10)), dict(section.get("severity_floor", {}))
 
 
-def _segments(item: Item):
-    """(part, option, text) for every sentence of every part, with part named by the key."""
-    for sentence in _SENTENCE.split(item.stem):
-        yield "stem", None, sentence
-    for letter, text in item.options.items():
-        yield ("key" if letter == item.key else "distractor"), letter, text
-    for sentence in _SENTENCE.split(item.rationale):
-        yield "rationale", None, sentence
-
-
-def _weight(item: Item) -> float | None:
-    match = _WEIGHT.search(item.stem) or _ANY_KG.search(item.stem)
-    return float(match.group(1)) if match else None
-
-
-def _age_months(item: Item) -> float | None:
-    match = _AGE.search(item.stem)
-    return float(match.group(1)) * _MONTHS_PER[match.group(2).lower()] if match else None
-
-
-def _item_text(item: Item) -> str:
-    return " ".join([item.stem, *item.options.values(), item.rationale]).lower()
-
-
-def _names(text: str, drug: str) -> bool:
-    return re.search(r"\b%s\b" % re.escape(drug.lower()), text.lower()) is not None
-
-
 def _rules_for(item: Item) -> dict[str, tuple[LibraryDocument, DoseRule]]:
     """drug -> (document, rule) for drugs named in the item whose indication the item matches."""
-    text = _item_text(item)
+    text = full_text(item)
     chosen: dict[str, tuple[LibraryDocument, DoseRule]] = {}
     for doc in library_service.load_library().documents:
         for rule in doc.dose_rules:
-            if not _names(text, rule.drug):
+            if not names(text, rule.drug):
                 continue
             words = [w for w in re.findall(r"[a-z]+", rule.indication.lower()) if w not in _STOP]
             if not all(re.search(r"\b%s" % w, text) for w in words):
@@ -146,7 +116,7 @@ def _absolute_finding(item, part, option, sentence, match, drug, doc, rule, weig
     stated = "%s per dose" % _fmt(amount_mcg, rule.unit) + (
         ", %g per day" % round(per_day, 3) if per_day else (", single dose" if has_freq else ""))
     if weight is None:
-        return DoseFinding(stated=stated, expected="unknown: no weight in the stem",
+        return DoseFinding(stated=stated, expected="unknown: no weight in the stem", problems=["not_checked"],
                            notes=["absolute dose not checked without a weight"], **base)
 
     unit = _MCG_PER[rule.unit]
@@ -206,6 +176,12 @@ def _apply_severity(finding: DoseFinding, floors: dict) -> DoseFinding:
     if finding.rule_status == "retired":
         finding.notes.append("rule %s is retired; not authoritative" % finding.rule_doc_id)
         return finding
+    doc = library_service.get_document(finding.rule_doc_id)
+    if library_service.is_overdue(doc):
+        finding.notes.append("rule %s is overdue for review (due %s)" % (doc.id, doc.review_due))
+        if finding.matches and finding.part != "distractor":
+            finding.matches = False
+            finding.problems.append("rule_overdue")
     if finding.part == "distractor":
         if finding.matches:
             finding.problems = ["correct_dose_presented_as_wrong"]
@@ -216,18 +192,33 @@ def _apply_severity(finding: DoseFinding, floors: dict) -> DoseFinding:
     return finding
 
 
+def _not_checked(item: Item, part: str, option, sentence: str, reason: str) -> list[DoseFinding]:
+    """Doses code could not check, recorded so a person sees them. Only where the item presents them as correct."""
+    if part == "distractor":
+        return []
+    return [DoseFinding(item_id=item.id, part=part, option=option, text=m.group(0), drug="", rule_doc_id="",
+                        rule_status="", stated=m.group(0), expected="not checked", problems=["not_checked"],
+                        notes=[reason])
+            for m in DOSE.finditer(sentence)]
+
+
 def check_item(item: Item) -> list[DoseFinding]:
-    """Every dose the item states that a library dose rule covers, recomputed by code."""
+    """Every dose the item states, recomputed by code where a library dose rule covers it.
+
+    A dose in the key, stem or rationale that code cannot check (no rule for the drug, the drug is
+    ambiguous, no weight) is recorded as "not_checked" rather than skipped.
+    """
     tol, floors = _settings()
     rules = _rules_for(item)
-    if not rules:
-        return []
-    weight = _weight(item)
+    weight = weight_kg(item)
     findings = []
-    for part, option, sentence in _segments(item):
-        named = [d for d in rules if _names(sentence, d)]
+    for part, option, sentence in segments(item):
+        named = [d for d in rules if names(sentence, d)]
         drug = named[0] if len(named) == 1 else (next(iter(rules)) if len(rules) == 1 and not named else None)
         if drug is None:
+            reason = ("names several drugs with dose rules (%s)" % ", ".join(named) if len(named) > 1
+                      else "no library dose rule covers this dose")
+            findings.extend(_not_checked(item, part, option, sentence, reason))
             continue
         doc, rule = rules[drug]
         per_kg_spans = []
@@ -238,12 +229,12 @@ def check_item(item: Item) -> list[DoseFinding]:
             if any(s <= m.start() < e for s, e in per_kg_spans):
                 continue
             findings.append(_absolute_finding(item, part, option, sentence, m, drug, doc, rule, weight, tol))
-    age = _age_months(item)
+    age = age_months(item)
     for f in findings:
-        rule = rules[f.drug.lower()][1]
-        if rule.min_age_months is not None and age is not None and age < rule.min_age_months:
-            f.problems.append("below_min_age")
-            f.matches = False
-            f.notes.append("patient is %g months old; %s is not given under %g months"
-                           % (round(age, 1), rule.drug, rule.min_age_months))
+        for doc, restriction in library_service.restrictions_for(f.drug):
+            if age is not None and age < restriction.min_age_months:
+                f.problems.append("below_min_age")
+                f.matches = False
+                f.notes.append('patient is %g months old; %s: "%s"' % (round(age, 1), doc.id, restriction.quote))
+                break
     return [_apply_severity(f, floors) for f in findings]

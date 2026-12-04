@@ -18,6 +18,10 @@ ModelPart = Literal["stem", "option", "rationale"]
 ClaimPart = Literal["stem", "key", "distractor", "rationale"]
 ClaimRole = Literal["presented_as_correct", "presented_as_wrong"]
 ClaimSetStatus = Literal["ok", "needs_review", "failed"]
+# scenario: a bare patient detail (age, weight, symptom, finding) with nothing to check against guidance.
+# care: something done to or around the patient (sleep setup, feeding, a drug given), checkable even
+#       when stated as background. assertion: a clinical statement presented as true or as an answer.
+ClaimKind = Literal["scenario", "care", "assertion"]
 
 
 class ExtractedClaim(BaseModel):
@@ -27,6 +31,7 @@ class ExtractedClaim(BaseModel):
 
     part: ModelPart
     option: str  # option letter when part == "option", else ""
+    kind: ClaimKind
     topic: str
     proposition: str
     quote: str
@@ -49,6 +54,7 @@ class Claim(BaseModel):
     part: ClaimPart
     option: str | None
     role: ClaimRole
+    kind: ClaimKind = "assertion"
     topic: str
     proposition: str
     quote: str

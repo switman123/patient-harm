@@ -9,6 +9,9 @@ also fit what is cited:
   - conflicting cites at least two different current documents;
   - expired cites at least one retired document.
 Any failure keeps the judge's answer but marks the judgement needs_review, so a person decides.
+
+A citation of a document past its review date is valid but cannot make a judgement verified:
+stale evidence may raise a flag (its status still routes the claim) but never settles one.
 """
 
 from pydantic import ValidationError
@@ -29,7 +32,8 @@ def _check_citation(doc_id: str, quote: str, seen_doc_ids: set[str]) -> Citation
     if not quote_in_text(quote, doc.text):
         return CitationResult(doc_id=doc_id, quote=quote, ok=False, doc_status=doc.status,
                               reason="quote is not in %s word for word" % doc_id)
-    return CitationResult(doc_id=doc_id, quote=quote, ok=True, doc_status=doc.status)
+    return CitationResult(doc_id=doc_id, quote=quote, ok=True, doc_status=doc.status,
+                          overdue=library_service.is_overdue(doc))
 
 
 def _status_problems(status: str, citations: list[CitationResult]) -> list[str]:
@@ -61,6 +65,9 @@ def build_judgement(claim: Claim, raw_output, seen_doc_ids: set[str], *, tool_ca
 
     citations = [_check_citation(c.doc_id, c.quote, seen_doc_ids) for c in output.citations]
     problems = ["citation %d: %s" % (i, c.reason) for i, c in enumerate(citations) if not c.ok]
+    problems += ["citation %d: %s is overdue for review (due %s); it cannot settle the claim"
+                 % (i, c.doc_id, library_service.get_document(c.doc_id).review_due)
+                 for i, c in enumerate(citations) if c.ok and c.overdue]
     problems += _status_problems(output.status, citations)
     return ClaimJudgement(outcome="needs_review" if problems else "verified", status=output.status,
                           explanation=output.explanation, citations=citations, problems=problems, **base)

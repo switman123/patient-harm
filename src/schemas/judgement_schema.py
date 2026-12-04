@@ -39,6 +39,7 @@ class CitationResult(BaseModel):
     ok: bool
     reason: str = ""
     doc_status: str = ""  # active | reaffirmed | retired, when the document exists
+    overdue: bool = False  # a current document past its review_due date
 
 
 class ClaimJudgement(BaseModel):

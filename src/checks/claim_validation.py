@@ -54,6 +54,9 @@ def _to_claim(item: Item, claim: ExtractedClaim, number: int) -> Claim:
             PRESENTED_AS_CORRECT if is_key else PRESENTED_AS_WRONG), claim.option
     else:
         part, role, option = claim.part, PRESENTED_AS_CORRECT, None
+    # Only stem details can be "scenario" (skipped by the judge). Anything the model calls scenario in an
+    # option or the rationale is judged anyway: when unsure, a claim is checked, not skipped.
+    kind = claim.kind if (claim.kind != "scenario" or part == "stem") else "assertion"
     return Claim(
         id="%s-v%d-C%02d" % (item.id, item.version, number),
         item_id=item.id,
@@ -61,6 +64,7 @@ def _to_claim(item: Item, claim: ExtractedClaim, number: int) -> Claim:
         part=part,
         option=option,
         role=role,
+        kind=kind,
         topic=claim.topic,
         proposition=claim.proposition.strip(),
         quote=claim.quote,

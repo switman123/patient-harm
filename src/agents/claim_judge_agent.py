@@ -53,7 +53,8 @@ def output_schema() -> dict:
 
 
 def user_message(claim: Claim) -> str:
-    payload = {"proposition": claim.proposition, "topic": claim.topic, "source_text": claim.quote}
+    payload = {"proposition": claim.proposition, "kind": claim.kind, "topic": claim.topic,
+               "source_text": claim.quote}
     return "<claim>\n%s\n</claim>" % json.dumps(payload, indent=2, ensure_ascii=False)
 
 

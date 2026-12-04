@@ -11,6 +11,7 @@ would put a proper index behind the same function without changing the tools abo
 
 import json
 import re
+from datetime import date
 from functools import lru_cache
 
 from schemas.library_schema import Library, LibraryDocument
@@ -41,8 +42,55 @@ def get_document(doc_id: str) -> LibraryDocument | None:
     return next((d for d in load_library().documents if d.id == doc_id), None)
 
 
+def as_of() -> date:
+    """The date currency is judged on: today, or `Library:AsOf` (ISO date) to rerun a past review."""
+    pinned = config.get("Library:AsOf", "")
+    return date.fromisoformat(pinned) if pinned else date.today()
+
+
+def is_overdue(doc: LibraryDocument | None, on: date | None = None) -> bool:
+    """A current document past its review date. Retired documents are handled as retired, not overdue."""
+    return bool(doc and doc.status != "retired" and doc.review_due and doc.review_due < (on or as_of()))
+
+
+def overdue_documents(on: date | None = None) -> list[LibraryDocument]:
+    return [d for d in load_library().documents if is_overdue(d, on)]
+
+
+def restrictions_for(drug: str) -> list:
+    """(document, DrugRestriction) pairs for `drug` from current (non-retired) documents."""
+    return [(doc, r) for doc in load_library().documents if doc.status != "retired"
+            for r in doc.restrictions if r.drug.lower() == drug.lower()]
+
+
+def library_drugs() -> set[str]:
+    """Every drug or vaccine the library names, lower case."""
+    found = set()
+    for doc in load_library().documents:
+        found.update(d.lower() for d in doc.drugs)
+        found.update(r.drug.lower() for r in doc.dose_rules)
+        found.update(r.drug.lower() for r in doc.restrictions)
+    return found
+
+
+def _stem(term: str) -> str:
+    """Crude suffix folding so "sleeps", "sleeping" and "sleep" meet. Numbers are left alone."""
+    if term.isdigit() or len(term) <= 4:
+        return term
+    for suffix in ("ing", "s"):
+        if term.endswith(suffix) and len(term) - len(suffix) >= 4:
+            return term[: -len(suffix)]
+    return term
+
+
 def _terms(text: str) -> set[str]:
-    return {t for t in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower()) if t not in _STOPWORDS}
+    return {_stem(t) for t in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower()) if t not in _STOPWORDS}
+
+
+def overlap(text: str, doc: LibraryDocument, ignore: frozenset = frozenset()) -> int:
+    """How many distinct terms `text` shares with a document (no drug bonus), minus `ignore` and numbers."""
+    shared = _terms(text) & _terms(" ".join([doc.text, doc.source, " ".join(doc.topics)]))
+    return len({t for t in shared if t not in ignore and not t.replace(".", "").isdigit()})
 
 
 def search(query: str, drug: str = "", include_retired: bool = False,

@@ -7,6 +7,7 @@
 | 1 | Claim extraction: one structured-output call; code verifies quotes and assigns part and role from the key | One synthetic item becomes claims tagged by part, role and topic | Done |
 | 2 | Evidence library search as tools (MCP as a transport over them) | Quoted citations pass a word-for-word code check | Done |
 | 3 | Code checks and rubric routing | Planted tenfold and unit errors (ITEM-002, ITEM-005) are caught by code | Done |
+| 3b | Age restrictions by code, high-risk signals by code, claim kinds (patient details skipped, with a backstop), committee memo | ITEM-007 and ITEM-008 route urgent; patient details stop reaching content specialists | Done |
 | 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | Next |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
@@ -48,3 +49,17 @@ Notes
   Known gaps for step 4: severity exists only where code found a dose problem; ITEM-007 (age
   contraindication without a dose) and ITEM-008 (unsafe sleep in the stem, judged not_found)
   need reviewer severity; every stem patient-fact claim routes to content_specialist.
+- Step 3b: `review-items --all` on Foundry Haiku 2026-12-04: every item with a planted problem of
+  severity 3 or more (ITEM-002, 005, 006, 007, 008, 009) routes urgent_physician; 8 urgent,
+  7 standard_sme, 1 content_specialist; 36 patient details skipped and listed; 253 calls,
+  $0.1077. Draft rules for the committee are in `docs/committee-decisions.md`. Principle: when
+  not fully confident, take the most risk-averse option so a person sees it.
+- Calibration before step 4 (offline, no live rerun needed; no synthetic item hits these cases
+  today, so live results are unchanged):
+  - A dose code cannot check (no dose rule, several possible drugs, no weight) in a key, stem
+    or rationale is recorded as `not_checked` and listed on the item, never skipped.
+  - Every current library document has `review_due` (`library-status` lists them). Past it the
+    document is overdue: it can still raise a flag, but a judgement citing it is never
+    `verified`, a dose matching its rule is `rule_overdue` rather than a match, and an item
+    citing it goes to a person. `Library:AsOf` pins the date to rerun a past review.
+  - Only a `verified` judgement may ever reach `logged_with_sampled_audit`.

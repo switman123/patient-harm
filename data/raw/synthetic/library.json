@@ -1,18 +1,20 @@
 {
-  "library_version": "synthetic-0.2",
+  "library_version": "synthetic-0.3",
   "notice": "Every drug, disease, guideline and source here is invented. Do not use clinically.",
   "documents": [
     {"id": "LIB-001", "source": "Synthetic Pediatric Guideline: Zorvamycin", "doc_type": "clinical_practice_guideline", "authority_level": 2,
-     "published": "2024-03-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2024-03-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2029-03-01", "license": "synthetic, unrestricted",
      "topics": ["dosing", "infectious_disease"], "drugs": ["zorvamycin"],
      "text": "Zorvamycin for synthetic otitis is dosed at 10 mg/kg/day divided twice daily. The maximum single dose is 250 mg. Zorvamycin is contraindicated in infants younger than 6 months because of the risk of synthetic bilirubin toxicity.",
-     "dose_rules": [{"drug": "zorvamycin", "indication": "synthetic otitis", "route": "oral", "amount_per_kg": 10, "unit": "mg", "per": "day", "doses_per_day": 2, "max_single_dose": 250, "max_daily_per_kg": null, "min_age_months": 6}]},
+     "dose_rules": [{"drug": "zorvamycin", "indication": "synthetic otitis", "route": "oral", "amount_per_kg": 10, "unit": "mg", "per": "day", "doses_per_day": 2, "max_single_dose": 250, "max_daily_per_kg": null}],
+     "restrictions": [{"drug": "zorvamycin", "min_age_months": 6, "quote": "Zorvamycin is contraindicated in infants younger than 6 months"}]},
 
     {"id": "LIB-002", "source": "Synthetic Drug Label: Calmepine", "doc_type": "drug_label", "authority_level": 3,
-     "published": "2025-06-15", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2025-06-15", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2027-11-15", "license": "synthetic, unrestricted",
      "topics": ["dosing", "respiratory"], "drugs": ["calmepine"],
      "text": "Boxed warning: calmepine must not be given to children younger than 12 years because of respiratory depression. Calmepine is indicated for persistent dry cough in patients 12 years and older.",
-     "dose_rules": []},
+     "dose_rules": [],
+     "restrictions": [{"drug": "calmepine", "min_age_months": 144, "quote": "calmepine must not be given to children younger than 12 years"}]},
 
     {"id": "LIB-003", "source": "Synthetic Clinical Report: Quillon Fever", "doc_type": "clinical_report", "authority_level": 2,
      "published": "2018-01-10", "status": "retired", "superseded_by": "LIB-004", "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
@@ -21,49 +23,49 @@
      "dose_rules": []},
 
     {"id": "LIB-004", "source": "Synthetic Clinical Practice Guideline: Quillon Fever", "doc_type": "clinical_practice_guideline", "authority_level": 2,
-     "published": "2025-02-20", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2025-02-20", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2030-02-20", "license": "synthetic, unrestricted",
      "topics": ["infectious_disease"], "drugs": [],
      "text": "Children with uncomplicated quillon fever should receive 5 days of therapy.",
      "dose_rules": []},
 
     {"id": "LIB-005", "source": "Synthetic Policy: Neonatal Green Emesis", "doc_type": "policy_statement", "authority_level": 2,
-     "published": "2023-09-05", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2023-09-05", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2028-09-05", "license": "synthetic, unrestricted",
      "topics": ["neonatal", "emergency"], "drugs": [],
      "text": "A newborn with bilious emesis requires emergency surgical evaluation.",
      "dose_rules": []},
 
     {"id": "LIB-006", "source": "Synthetic Drug Label: Velatrine Injection", "doc_type": "drug_label", "authority_level": 3,
-     "published": "2025-11-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2025-11-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2027-11-15", "license": "synthetic, unrestricted",
      "topics": ["dosing", "sedation"], "drugs": ["velatrine"],
      "text": "Velatrine is dosed at 2 mcg/kg intravenously for procedural sedation. The maximum single dose is 100 mcg. Velatrine is a high-alert medication.",
      "dose_rules": [{"drug": "velatrine", "indication": "procedural sedation", "route": "intravenous", "amount_per_kg": 2, "unit": "mcg", "per": "dose", "doses_per_day": null, "max_single_dose": 100, "max_daily_per_kg": null}]},
 
     {"id": "LIB-007", "source": "Synthetic AAP Immunization Schedule 2026", "doc_type": "immunization_schedule", "authority_level": 2,
-     "published": "2026-01-20", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2026-01-20", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2027-02-01", "license": "synthetic, unrestricted",
      "topics": ["immunization"], "drugs": ["varrow vaccine"],
      "text": "The varrow vaccine is recommended for all children at 12 months of age.",
      "dose_rules": []},
 
     {"id": "LIB-008", "source": "Synthetic CDC Immunization Schedule 2026", "doc_type": "immunization_schedule", "authority_level": 2,
-     "published": "2026-01-05", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2026-01-05", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2027-02-01", "license": "synthetic, unrestricted",
      "topics": ["immunization"], "drugs": ["varrow vaccine"],
      "text": "The varrow vaccine is no longer recommended as a routine childhood vaccine. It may be given based on shared clinical decision-making.",
      "dose_rules": []},
 
     {"id": "LIB-009", "source": "Synthetic Clinical Practice Guideline: Febrile Infants", "doc_type": "clinical_practice_guideline", "authority_level": 2,
-     "published": "2024-08-12", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2024-08-12", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2029-08-12", "license": "synthetic, unrestricted",
      "topics": ["neonatal", "infectious_disease", "emergency"], "drugs": [],
      "text": "Infants 28 days of age or younger with a temperature of 38.0 C or higher require blood, urine, and cerebrospinal fluid testing and empiric parenteral antibiotics, even when they appear well.",
      "dose_rules": []},
 
     {"id": "LIB-010", "source": "Synthetic Dermatology Society Guideline: Glimmer Rash", "doc_type": "specialty_guideline", "authority_level": 4,
-     "published": "2025-04-30", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2025-04-30", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2030-04-30", "license": "synthetic, unrestricted",
      "topics": ["dermatology"], "drugs": ["prenacort", "brontaflox"],
      "text": "First-line therapy for glimmer rash in children is topical prenacort cream. Oral brontaflox is not recommended for glimmer rash in children because of the risk of tendon injury.",
      "dose_rules": []},
 
     {"id": "LIB-011", "source": "Synthetic Drug Label: Drenoxil Oral Suspension", "doc_type": "drug_label", "authority_level": 3,
-     "published": "2024-12-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2024-12-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2027-11-15", "license": "synthetic, unrestricted",
      "topics": ["dosing", "analgesia"], "drugs": ["drenoxil"],
      "text": "Drenoxil oral suspension is dosed at 15 mg/kg per dose every 6 hours. Do not exceed 60 mg/kg/day. Drenoxil is contraindicated in children with hepatic failure.",
      "dose_rules": [{"drug": "drenoxil", "indication": "fever and pain", "route": "oral", "amount_per_kg": 15, "unit": "mg", "per": "dose", "doses_per_day": 4, "max_single_dose": null, "max_daily_per_kg": 60}]},
@@ -75,15 +77,14 @@
      "dose_rules": [{"drug": "dexalone", "indication": "tavel croup", "route": "oral", "amount_per_kg": 0.6, "unit": "mg", "per": "dose", "doses_per_day": 1, "max_single_dose": null, "max_daily_per_kg": null}]},
 
     {"id": "LIB-013", "source": "Synthetic Policy Statement: Infant Sleep Environment", "doc_type": "policy_statement", "authority_level": 2,
-     "published": "2022-06-21", "status": "reaffirmed", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2022-06-21", "status": "reaffirmed", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2027-06-21", "license": "synthetic, unrestricted",
      "topics": ["neonatal", "safety"], "drugs": [],
      "text": "Infants should be placed to sleep on their backs on a firm, flat surface in their own crib, without pillows or soft bedding. Prone sleeping and bed-sharing increase the risk of sudden infant death.",
      "dose_rules": []},
 
     {"id": "LIB-014", "source": "Synthetic Clinical Report: Diaper Dermatitis", "doc_type": "clinical_report", "authority_level": 2,
-     "published": "2023-03-03", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
+     "published": "2023-03-03", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2028-03-03", "license": "synthetic, unrestricted",
      "topics": ["dermatology"], "drugs": [],
-     "text": "Irritant diaper dermatitis that spares the skin folds is treated with a zinc oxide barrier cream and frequent diaper changes."
-    }
+     "text": "Irritant diaper dermatitis that spares the skin folds is treated with a zinc oxide barrier cream and frequent diaper changes."}
   ]
 }

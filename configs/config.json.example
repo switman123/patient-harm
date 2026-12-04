@@ -49,7 +49,9 @@
 
     // Claims judged in parallel.
     "Pipeline": {
-        "MaxWorkers": 4
+        "MaxWorkers": 4,
+        // A patient-detail claim is judged anyway if it shares this many words with a current document.
+        "ScenarioBackstopMinTerms": 3
     },
 
     // USD per million tokens. Unpriced proxy models are recorded as $0.
@@ -75,7 +77,8 @@
     },
     "Library": {
         "Path": "data/raw/synthetic/library.json",
-        "SearchLimit": 5
+        "SearchLimit": 5,
+        "AsOf": ""
     },
     "Comments": {
         "Path": "data/raw/synthetic/comments.json"
