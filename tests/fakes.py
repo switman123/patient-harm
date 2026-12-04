@@ -32,6 +32,14 @@ def claude_response(text="ok", stop_reason="end_turn", model="claude-haiku-5-5",
     )
 
 
+def claude_tool_use(*calls, model="claude-haiku-5-5", inp=1500, out=100):
+    """A turn that asks for tools: calls are (id, name, input) tuples."""
+    blocks = [SimpleNamespace(type="text", text="Searching the library.")]
+    blocks += [SimpleNamespace(type="tool_use", id=i, name=n, input=a) for i, n, a in calls]
+    return SimpleNamespace(stop_reason="tool_use", stop_details=None, model=model,
+                           usage=SimpleNamespace(input_tokens=inp, output_tokens=out), content=blocks)
+
+
 class FakeChat:
     """Same surface litellm_client uses on LangChain's ChatOpenAI: bind(...).invoke(messages)."""
 

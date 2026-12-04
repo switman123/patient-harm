@@ -44,6 +44,13 @@
     "AgentReasoningEffort": {},
     // Thinking tokens count against this limit (default 16000).
     "AgentMaxTokens": {},
+    // Model turns allowed in a tool loop (claim_judge) before the claim fails to a person (default 8).
+    "AgentMaxTurns": {},
+
+    // Claims judged in parallel.
+    "Pipeline": {
+        "MaxWorkers": 4
+    },
 
     // USD per million tokens. Unpriced proxy models are recorded as $0.
     "Pricing": {
@@ -67,7 +74,8 @@
         }
     },
     "Library": {
-        "Path": "data/raw/synthetic/library.json"
+        "Path": "data/raw/synthetic/library.json",
+        "SearchLimit": 5
     },
     "Comments": {
         "Path": "data/raw/synthetic/comments.json"

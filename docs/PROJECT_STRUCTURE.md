@@ -12,18 +12,21 @@ patient-harm/
 ├── src/                       package root: imports are `from utils...`, never `from src...`
 │   ├── main_harm_review_cli.py   entry point; the only place logging is configured
 │   ├── agents/                <domain>_agent.py, one role = one module = one prompt
-│   │                          claim_extraction_agent.py (step 1)
+│   │                          claim_extraction_agent.py (step 1), claim_judge_agent.py (step 2)
 │   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy
-│   │                          pipeline_item_review.py (step 1: extraction stage)
+│   │                          pipeline_item_review.py (extraction, then judging in parallel)
 │   ├── checks/                deterministic rules: dose and unit math, reference status,
 │   │                          routing, worst-severity aggregation. Never a model.
-│   │                          quote_check.py (word for word), claim_validation.py (step 1)
-│   ├── tools/                 tool functions agents may call, structured errors          (step 2)
-│   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic)   (step 2)
-│   ├── schemas/               Pydantic contracts: item, claim, library, comment, evaluation
+│   │                          quote_check.py (word for word), claim_validation.py (step 1),
+│   │                          citation_check.py (step 2)
+│   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
+│   │                          library_tools.py (search_library, get_document, ToolSession)
+│   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
+│   │                          library_server.py (stdio)
+│   ├── schemas/               Pydantic contracts: item, claim, judgement, library, comment, evaluation
 │   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later),
-│   │                          rubric_service (reads configs/rubric.json)
-│   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md
+│   │                          rubric_service (reads configs/rubric.json), library_service
+│   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md
 │   └── utils/
 │       ├── config_loader.py   the `config` singleton; the only reader of CONFIG_DIR
 │       ├── llm_clients.py     the ONLY app-facing model entry point; provider per agent

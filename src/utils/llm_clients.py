@@ -55,6 +55,7 @@ DEFAULT_MODEL = "claude-haiku-5-5"
 DEFAULT_LITELLM_MODEL = "qwen3.5"
 DEFAULT_EFFORT = "medium"
 DEFAULT_MAX_TOKENS = 16000  # thinking tokens count against this; leave headroom
+DEFAULT_MAX_TURNS = 8      # model turns in one tool loop before it counts as a failure
 DEFAULT_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Proxy reviewers are pinned so repeated runs land in the same severity band.
 DEFAULT_LITELLM_TEMPERATURE = 0.0
@@ -187,25 +188,23 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int, requested: 
     return input_tokens / 1_000_000 * in_rate + output_tokens / 1_000_000 * out_rate
 
 
-def _call_anthropic(client, provider: str, *, model: str, system: str, user: str, effort: str,
-                    max_tokens: int, schema: dict | None) -> ModelResult:
+def _anthropic_kwargs(provider: str, *, model: str, system: str, messages: list, effort: str,
+                      max_tokens: int, schema: dict | None, tools: list | None = None) -> dict:
     output_config = {"effort": effort}
     if schema is not None:
         output_config["format"] = {"type": "json_schema", "schema": schema}
-    kwargs = dict(
-        model=model,
-        max_tokens=max_tokens,
-        system=system,
-        messages=[{"role": "user", "content": user}],
-        output_config=output_config,
-    )
+    kwargs = dict(model=model, max_tokens=max_tokens, system=system, messages=messages,
+                  output_config=output_config)
+    if tools:
+        kwargs["tools"] = tools  # tool_choice stays at the default "auto"; forced choice is rejected
     # Server-side fallbacks exist only on the first-party API, not on Foundry.
     if provider == ANTHROPIC and config.get("Fallbacks:Enabled", True):
         kwargs["betas"] = [config.get("Fallbacks:Beta", DEFAULT_FALLBACK_BETA)]
         kwargs["fallbacks"] = "default"
+    return kwargs
 
-    response = client.beta.messages.create(**kwargs)
 
+def _to_result(response, model: str) -> ModelResult:
     if response.stop_reason == "refusal":
         details = getattr(response, "stop_details", None)
         stop, detail = STOP_REFUSAL, "category=%s" % getattr(details, "category", None)
@@ -221,6 +220,55 @@ def _call_anthropic(client, provider: str, *, model: str, system: str, user: str
         stop=stop,
         detail=detail,
     )
+
+
+def _call_anthropic(client, provider: str, *, model: str, system: str, user: str, effort: str,
+                    max_tokens: int, schema: dict | None) -> ModelResult:
+    kwargs = _anthropic_kwargs(provider, model=model, system=system, effort=effort, max_tokens=max_tokens,
+                               schema=schema, messages=[{"role": "user", "content": user}])
+    return _to_result(client.beta.messages.create(**kwargs), model)
+
+
+def _record(tracker: UsageTracker, result: ModelResult, *, agent: str, provider: str, model: str,
+            effort: str | None, latency_ms: float) -> None:
+    served = result.served_model
+    tracker.record(CallRecord(
+        agent=agent,
+        model=served,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+        latency_ms=latency_ms,
+        cost=estimate_cost(served, result.input_tokens, result.output_tokens, requested=model, provider=provider),
+        provider=provider,
+        requested_model=model,
+        effort=effort or "",
+        stop=result.stop,
+    ))
+    logger.debug("%s call: provider=%s model=%s served=%s in=%s out=%s latency=%.0fms",
+                 agent, provider, model, served, result.input_tokens, result.output_tokens, latency_ms)
+    if served != model and provider == ANTHROPIC:
+        logger.warning("%s request served by fallback model %s (requested %s)", agent, served, model)
+
+
+def _raise_for_stop(result: ModelResult, agent: str) -> None:
+    if result.stop == STOP_REFUSAL:
+        raise ModelRefusal("%s request refused (%s)" % (agent, result.detail))
+    if result.stop == STOP_MAX_TOKENS:
+        raise ModelOutputError("%s response truncated at max_tokens" % agent)
+    if result.stop == STOP_ERROR:
+        raise ModelOutputError("%s response unusable: %s" % (agent, result.detail))
+
+
+def _final_output(result: ModelResult, agent: str, schema: dict | None):
+    text = result.text.strip()
+    if not text:
+        raise ModelOutputError("%s returned no text" % agent)
+    if schema is None:
+        return text
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ModelOutputError("%s returned invalid JSON: %s" % (agent, exc)) from exc
 
 
 def call_model(client, tracker: UsageTracker, *, agent: str, system: str, user: str,
@@ -244,37 +292,58 @@ def call_model(client, tracker: UsageTracker, *, agent: str, system: str, user: 
                                  max_tokens=max_tokens, schema=schema)
     latency_ms = (time.time() - start) * 1000
 
-    served = result.served_model
-    tracker.record(CallRecord(
-        agent=agent,
-        model=served,
-        input_tokens=result.input_tokens,
-        output_tokens=result.output_tokens,
-        latency_ms=latency_ms,
-        cost=estimate_cost(served, result.input_tokens, result.output_tokens, requested=model, provider=provider),
-        provider=provider,
-        requested_model=model,
-        effort=effort or "",
-        stop=result.stop,
-    ))
-    logger.debug("%s call: provider=%s model=%s served=%s in=%s out=%s latency=%.0fms",
-                 agent, provider, model, served, result.input_tokens, result.output_tokens, latency_ms)
-    if served != model and provider == ANTHROPIC:
-        logger.warning("%s request served by fallback model %s (requested %s)", agent, served, model)
+    _record(tracker, result, agent=agent, provider=provider, model=model, effort=effort, latency_ms=latency_ms)
+    _raise_for_stop(result, agent)
+    return _final_output(result, agent, schema)
 
-    if result.stop == STOP_REFUSAL:
-        raise ModelRefusal("%s request refused (%s)" % (agent, result.detail))
-    if result.stop == STOP_MAX_TOKENS:
-        raise ModelOutputError("%s response truncated at max_tokens" % agent)
-    if result.stop == STOP_ERROR:
-        raise ModelOutputError("%s response unusable: %s" % (agent, result.detail))
 
-    text = result.text.strip()
-    if not text:
-        raise ModelOutputError("%s returned no text" % agent)
-    if schema is None:
-        return text
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise ModelOutputError("%s returned invalid JSON: %s" % (agent, exc)) from exc
+def get_agent_max_turns(agent: str) -> int:
+    return int(config.get(f"AgentMaxTurns:{agent}", DEFAULT_MAX_TURNS))
+
+
+def run_tool_loop(client, tracker: UsageTracker, *, agent: str, system: str, user: str, tools: list,
+                  execute, schema: dict | None = None):
+    """Run a Claude tool-use loop for `agent` and return its final answer (parsed JSON with `schema`).
+
+    `tools` are Messages API tool definitions; `execute(name, input) -> dict` runs one call and
+    returns its result (a dict with isError=True for a structured tool error, which is sent back
+    with is_error so the model can recover). Every turn is recorded in `tracker`. A refusal or
+    truncation on any turn raises, and so does running out of turns (AgentMaxTurns:<agent>):
+    an agent that never answers is a failure, not "no finding".
+
+    Claude only: the proxy reviewer is a single structured call, not a tool loop.
+    """
+    provider = get_provider(agent)
+    if provider == LITELLM:
+        raise LLMConfigError("%s is routed to LiteLLM, but tool loops need a Claude provider" % agent)
+    model, effort = get_agent_model(agent), get_agent_effort(agent)
+    max_tokens, max_turns = get_agent_max_tokens(agent), get_agent_max_turns(agent)
+    messages: list = [{"role": "user", "content": user}]
+
+    for _ in range(max_turns):
+        kwargs = _anthropic_kwargs(provider, model=model, system=system, messages=messages, effort=effort,
+                                   max_tokens=max_tokens, schema=schema, tools=tools)
+        start = time.time()
+        response = client.beta.messages.create(**kwargs)
+        result = _to_result(response, model)
+        _record(tracker, result, agent=agent, provider=provider, model=model, effort=effort,
+                latency_ms=(time.time() - start) * 1000)
+        _raise_for_stop(result, agent)
+
+        tool_uses = [b for b in response.content if b.type == "tool_use"]
+        if response.stop_reason == "pause_turn":
+            messages.append({"role": "assistant", "content": response.content})
+            continue
+        if not tool_uses:
+            return _final_output(result, agent, schema)
+
+        messages.append({"role": "assistant", "content": response.content})
+        results = []
+        for block in tool_uses:
+            output = execute(block.name, block.input)
+            results.append({"type": "tool_result", "tool_use_id": block.id,
+                            "content": json.dumps(output, ensure_ascii=False),
+                            "is_error": bool(isinstance(output, dict) and output.get("isError"))})
+        messages.append({"role": "user", "content": results})
+
+    raise ModelOutputError("%s did not finish within %d turns" % (agent, max_turns))

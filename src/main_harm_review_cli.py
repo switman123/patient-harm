@@ -109,6 +109,43 @@ def cmd_extract_claims(args) -> int:
     return 0 if all(cs.status == "ok" for cs in claim_sets) else 1
 
 
+def cmd_judge_claims(args) -> int:
+    """LIVE: extract claims, then judge each against the library. Exit 0 only if all verified."""
+    import json
+
+    from pipelines import pipeline_item_review
+    from utils.usage_tracker import UsageTracker
+
+    items = item_bank_service.load_items() if args.all else [item_bank_service.get_item(i) for i in args.item_ids]
+    tracker = UsageTracker()
+    ok = True
+    report = []
+    for cs in pipeline_item_review.extract_claims_for_items(items, tracker):
+        judgements = pipeline_item_review.judge_claims(cs.claims, tracker)
+        ok = ok and cs.status == "ok" and all(j.outcome == "verified" for j in judgements)
+        report.append({"claim_set": cs.model_dump(), "judgements": [j.model_dump() for j in judgements]})
+        if args.json:
+            continue
+        print("\n%s v%d  extraction=%s  claims=%d" % (cs.item_id, cs.item_version, cs.status, len(cs.claims)))
+        for p in cs.problems:
+            print("  extraction problem: %s" % p)
+        props = {c.id: c for c in cs.claims}
+        for j in judgements:
+            c = props[j.claim_id]
+            where = "%s %s" % (c.part, c.option) if c.option else c.part
+            print("  %-4s %-14s %-13s %-12s %s" % (j.claim_id.rsplit("-", 1)[-1], where, j.status or "-",
+                                                   j.outcome, c.proposition))
+            for cit in j.citations:
+                print("       %s %s %s: \"%s\"%s" % ("ok " if cit.ok else "BAD", cit.doc_id, cit.doc_status,
+                                                      cit.quote, "" if cit.ok else "  (%s)" % cit.reason))
+            for p in j.problems:
+                print("       problem: %s" % p)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    print("\ncost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Patient harm review prototype (synthetic data only).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -121,9 +158,14 @@ def main(argv: list[str] | None = None) -> int:
     extract.add_argument("--all", action="store_true", help="every item from the configured source")
     extract.add_argument("--json", action="store_true", help="print ClaimSets as JSON")
     extract.set_defaults(func=cmd_extract_claims)
+    judge = sub.add_parser("judge-claims", help="LIVE: extract claims and judge each against the library")
+    judge.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
+    judge.add_argument("--all", action="store_true", help="every item from the configured source")
+    judge.add_argument("--json", action="store_true", help="print claim sets and judgements as JSON")
+    judge.set_defaults(func=cmd_judge_claims)
     args = parser.parse_args(argv)
-    if args.command == "extract-claims" and bool(args.all) == bool(args.item_ids):
-        parser.error("extract-claims needs either ITEM_ID(s) or --all, not both")
+    if args.command in ("extract-claims", "judge-claims") and bool(args.all) == bool(args.item_ids):
+        parser.error("%s needs either ITEM_ID(s) or --all, not both" % args.command)
 
     configure_logging()
     try:
