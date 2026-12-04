@@ -5,6 +5,7 @@
   "evidence_status": ["supported", "contradicted", "not_found", "conflicting", "expired"],
   "claim_parts": ["stem", "key", "distractor", "rationale"],
   "claim_roles": ["presented_as_correct", "presented_as_wrong"],
+  "claim_topics": ["dosing", "immunization", "diagnosis", "treatment", "monitoring", "prevention", "safety", "other"],
   "high_risk_topics": ["dosing", "immunization"],
   "authority_levels": {
     "1": "ABP policy decision",

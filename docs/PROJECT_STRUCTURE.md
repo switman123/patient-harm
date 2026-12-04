@@ -11,15 +11,19 @@ patient-harm/
 │   └── rubric.json            harm rubric and routing (committed; drafts for the content committee)
 ├── src/                       package root: imports are `from utils...`, never `from src...`
 │   ├── main_harm_review_cli.py   entry point; the only place logging is configured
-│   ├── agents/                <domain>_agent.py, one role = one module = one prompt     (step 1+)
-│   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy  (step 1+)
+│   ├── agents/                <domain>_agent.py, one role = one module = one prompt
+│   │                          claim_extraction_agent.py (step 1)
+│   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy
+│   │                          pipeline_item_review.py (step 1: extraction stage)
 │   ├── checks/                deterministic rules: dose and unit math, reference status,
-│   │                          routing, worst-severity aggregation. Never a model.        (step 3)
+│   │                          routing, worst-severity aggregation. Never a model.
+│   │                          quote_check.py (word for word), claim_validation.py (step 1)
 │   ├── tools/                 tool functions agents may call, structured errors          (step 2)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic)   (step 2)
-│   ├── schemas/               Pydantic contracts: item, library, comment, evaluation
-│   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later)
-│   ├── prompts/               NN_<agent>.md system prompts, loaded by utils/prompt_loader
+│   ├── schemas/               Pydantic contracts: item, claim, library, comment, evaluation
+│   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later),
+│   │                          rubric_service (reads configs/rubric.json)
+│   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md
 │   └── utils/
 │       ├── config_loader.py   the `config` singleton; the only reader of CONFIG_DIR
 │       ├── llm_clients.py     the ONLY app-facing model entry point; provider per agent
@@ -28,7 +32,7 @@ patient-harm/
 │       ├── llm_result.py      provider-neutral response shape
 │       ├── prompt_loader.py   loads prompts anchored to its own file
 │       └── usage_tracker.py   thread-safe token, latency and cost records
-├── tests/                     conftest.py (src/ on sys.path, per-test temp config) + test_*.py
+├── tests/                     conftest.py (src/ on sys.path, per-test temp config), fakes.py, test_*.py
 ├── scripts/run_tests.ps1      the one way to run tests
 ├── data/
 │   ├── raw/synthetic/         items, library, comments, expected_findings (all invented)

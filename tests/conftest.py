@@ -21,6 +21,7 @@ BASE_TEST_CONFIG = {
     "LiteLLMApiKey": "test-proxy-key",
     "LiteLLMModel": "qwen3.5",
     "ItemBank": {"Source": "json", "ItemsPath": str(SYNTHETIC / "items.json")},
+    "Rubric": {"Path": str(ROOT / "configs" / "rubric.json")},
     "LogDirectory": "logs",
 }
 

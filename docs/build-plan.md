@@ -4,8 +4,8 @@
 | --- | --- | --- | --- |
 | 0 | Repo, rules, environment, synthetic data | Rules and test data are in place | Done |
 | 0.5 | ABP CCDS v2 structure (Anthropic SDK variant), config loader, `llm_clients` (Foundry + LiteLLM via abp-ai-client), item source switch, expanded synthetic data | Offline tests pass with fake clients; CLI lists items from config | Done |
-| 1 | Hand-written agent loop with structured claim output | One synthetic item becomes claims tagged by part, role and topic | Next |
-| 2 | Evidence library search as tools (MCP as a transport over them) | Quoted citations pass a word-for-word code check | |
+| 1 | Claim extraction: one structured-output call; code verifies quotes and assigns part and role from the key | One synthetic item becomes claims tagged by part, role and topic | Done |
+| 2 | Evidence library search as tools (MCP as a transport over them) | Quoted citations pass a word-for-word code check | Next |
 | 3 | Code checks and rubric routing | Planted tenfold and unit errors (ITEM-002, ITEM-005) are caught by code | |
 | 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
@@ -22,4 +22,5 @@ Notes
 - Step 7 needs: the item bank schema, a read-only account, and the exam-security review.
   Item text must never leave ABP-controlled systems; Claude is reached through Foundry for that reason.
 - Live runs: `smoke-test` passed 2026-12-03 on Foundry Haiku and Azure gpt-5.2-chat via the proxy
-  (connectivity and structured output only). All pytest tests still use fake clients.
+  (connectivity and structured output only). `extract-claims --all` on Foundry Haiku 2026-12-03:
+  16 of 16 items ok, 112 claims, 0 rejected, $0.0118. All pytest tests still use fake clients.

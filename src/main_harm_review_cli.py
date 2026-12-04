@@ -81,6 +81,34 @@ def cmd_smoke_test(args) -> int:
     return 0 if not failures else 1
 
 
+def cmd_extract_claims(args) -> int:
+    """LIVE: extract claims from items. Exit 0 only if every item's ClaimSet is ok."""
+    import json
+
+    from pipelines import pipeline_item_review
+    from utils.usage_tracker import UsageTracker
+
+    items = item_bank_service.load_items() if args.all else [item_bank_service.get_item(i) for i in args.item_ids]
+    tracker = UsageTracker()
+    claim_sets = pipeline_item_review.extract_claims_for_items(items, tracker)
+    if args.json:
+        print(json.dumps([cs.model_dump() for cs in claim_sets], indent=2))
+    else:
+        for cs in claim_sets:
+            print("\n%s v%d  status=%s  claims=%d  rejected=%d" % (
+                cs.item_id, cs.item_version, cs.status, len(cs.claims), len(cs.rejected)))
+            for c in cs.claims:
+                where = "%s %s" % (c.part, c.option) if c.option else c.part
+                print("  %-13s %-12s %-20s %s" % (c.id.rsplit("-", 1)[-1], where, c.role, "[%s] %s" % (
+                    c.topic, c.proposition)))
+            for r in cs.rejected:
+                print("  REJECTED #%d: %s | %s" % (r.index, r.reason, r.raw))
+            for p in cs.problems:
+                print("  problem: %s" % p)
+    print("\ncost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+    return 0 if all(cs.status == "ok" for cs in claim_sets) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Patient harm review prototype (synthetic data only).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -88,7 +116,14 @@ def main(argv: list[str] | None = None) -> int:
     smoke = sub.add_parser("smoke-test", help="LIVE: one tiny structured call per provider (costs tokens)")
     smoke.add_argument("--agent", choices=sorted(_SMOKE_AGENTS), help="test only this agent")
     smoke.set_defaults(func=cmd_smoke_test)
+    extract = sub.add_parser("extract-claims", help="LIVE: split items into claims tagged by part, role, topic")
+    extract.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
+    extract.add_argument("--all", action="store_true", help="every item from the configured source")
+    extract.add_argument("--json", action="store_true", help="print ClaimSets as JSON")
+    extract.set_defaults(func=cmd_extract_claims)
     args = parser.parse_args(argv)
+    if args.command == "extract-claims" and bool(args.all) == bool(args.item_ids):
+        parser.error("extract-claims needs either ITEM_ID(s) or --all, not both")
 
     configure_logging()
     try:
