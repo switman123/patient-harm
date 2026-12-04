@@ -23,6 +23,8 @@ If pip fails with certificate errors, retry with `CONDA_SSL_VERIFY=truststore` /
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py smoke-test   # LIVE, costs tokens
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py extract-claims ITEM-002   # LIVE (or --all, --json)
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py judge-claims ITEM-002     # LIVE: extract, then judge each claim
+    conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py check-doses --all        # OFFLINE: dose, unit, reference checks by code
+    conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py review-items --all       # LIVE: checks, claims, judging, routing
     conda run -n patient-harm --no-capture-output python src/mcp_servers/library_server.py              # evidence library over MCP (stdio)
 
 ## Models

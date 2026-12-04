@@ -27,6 +27,7 @@ class DoseRule(BaseModel):
     doses_per_day: int | None = Field(default=None, ge=1)
     max_single_dose: float | None = Field(default=None, gt=0)  # in `unit`
     max_daily_per_kg: float | None = Field(default=None, gt=0)  # in `unit`
+    min_age_months: float | None = Field(default=None, ge=0)  # contraindicated below this age
 
 
 class LibraryDocument(BaseModel):

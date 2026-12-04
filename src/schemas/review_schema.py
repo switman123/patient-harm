@@ -1,0 +1,74 @@
+"""Contracts for code findings, routing and the item-level result.
+
+Dose findings and reference findings are made by code alone (checks/), never by a model, so they
+are trustworthy even when every model call fails. Routing joins them with the judge's evidence
+status into one route per claim, and the item's risk is the worst claim's severity, not a sum.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from schemas.claim_schema import ClaimSet
+from schemas.judgement_schema import ClaimJudgement
+
+DoseProblem = Literal["unit_error", "tenfold_overdose", "exceeds_max", "overdose", "underdose",
+                      "below_min_age", "correct_dose_presented_as_wrong"]
+
+
+class DoseFinding(BaseModel):
+    """One dose stated in one part of an item, recomputed from a library dose rule."""
+
+    item_id: str
+    part: Literal["stem", "key", "distractor", "rationale"]
+    option: str | None = None
+    text: str                       # the span that was parsed, e.g. "600 mg twice daily"
+    drug: str
+    rule_doc_id: str
+    rule_status: str                # active | reaffirmed | retired
+    weight_kg: float | None = None
+    stated: str                     # normalized reading, e.g. "600 mg per dose, 2 per day"
+    expected: str                   # e.g. "60 mg per dose, 120 mg per day"
+    ratio: float | None = None      # stated / expected (per day when both are known, else per dose)
+    matches: bool = False
+    problems: list[DoseProblem] = Field(default_factory=list)
+    severity: int | None = None     # rubric dose_check floor; None when the part is presented as wrong
+    notes: list[str] = Field(default_factory=list)
+
+
+class ReferenceFinding(BaseModel):
+    item_id: str
+    doc_id: str
+    problem: Literal["unknown_document", "retired"]
+    superseded_by: str | None = None
+
+
+Route = Literal["urgent_physician", "standard_sme", "content_specialist", "logged_with_sampled_audit"]
+
+
+class RoutedClaim(BaseModel):
+    claim_id: str
+    part: str
+    option: str | None = None
+    role: str
+    topic: str
+    evidence_status: str | None = None   # as the judge said it, about the proposition
+    item_status: str | None = None       # what that means for the item, given the claim's role
+    severity: int | None = None          # code floor so far; reviewers add theirs in step 4
+    route: Route
+    reasons: list[str] = Field(default_factory=list)
+    dose_findings: list[DoseFinding] = Field(default_factory=list)
+
+
+class ItemReview(BaseModel):
+    item_id: str
+    item_version: int
+    claim_set: ClaimSet
+    judgements: list[ClaimJudgement] = Field(default_factory=list)
+    dose_findings: list[DoseFinding] = Field(default_factory=list)
+    reference_findings: list[ReferenceFinding] = Field(default_factory=list)
+    routed_claims: list[RoutedClaim] = Field(default_factory=list)
+    risk: int | None = None              # worst known severity; None means not yet rated, never "safe"
+    route: Route                         # the most urgent route among the claims and item findings
+    reasons: list[str] = Field(default_factory=list)
+    library_version: str = ""

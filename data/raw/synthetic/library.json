@@ -6,7 +6,7 @@
      "published": "2024-03-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",
      "topics": ["dosing", "infectious_disease"], "drugs": ["zorvamycin"],
      "text": "Zorvamycin for synthetic otitis is dosed at 10 mg/kg/day divided twice daily. The maximum single dose is 250 mg. Zorvamycin is contraindicated in infants younger than 6 months because of the risk of synthetic bilirubin toxicity.",
-     "dose_rules": [{"drug": "zorvamycin", "indication": "synthetic otitis", "route": "oral", "amount_per_kg": 10, "unit": "mg", "per": "day", "doses_per_day": 2, "max_single_dose": 250, "max_daily_per_kg": null}]},
+     "dose_rules": [{"drug": "zorvamycin", "indication": "synthetic otitis", "route": "oral", "amount_per_kg": 10, "unit": "mg", "per": "day", "doses_per_day": 2, "max_single_dose": 250, "max_daily_per_kg": null, "min_age_months": 6}]},
 
     {"id": "LIB-002", "source": "Synthetic Drug Label: Calmepine", "doc_type": "drug_label", "authority_level": 3,
      "published": "2025-06-15", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "license": "synthetic, unrestricted",

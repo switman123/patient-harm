@@ -18,12 +18,13 @@ patient-harm/
 │   ├── checks/                deterministic rules: dose and unit math, reference status,
 │   │                          routing, worst-severity aggregation. Never a model.
 │   │                          quote_check.py (word for word), claim_validation.py (step 1),
-│   │                          citation_check.py (step 2)
+│   │                          citation_check.py (step 2), dose_check.py, reference_check.py,
+│   │                          routing.py (step 3)
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
 │   │                          library_tools.py (search_library, get_document, ToolSession)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)
-│   ├── schemas/               Pydantic contracts: item, claim, judgement, library, comment, evaluation
+│   ├── schemas/               Pydantic contracts: item, claim, judgement, review, library, comment, evaluation
 │   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later),
 │   │                          rubric_service (reads configs/rubric.json), library_service
 │   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md

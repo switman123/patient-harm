@@ -17,6 +17,19 @@
   },
   "comment_types": ["content_dispute", "typo", "ambiguity", "technical_issue", "complaint"],
   "comment_outcomes": ["item_finding", "do_not_adopt", "currency_flag", "sme_review", "no_safety_claim"],
+  "dose_check": {
+    "tolerance": 0.10,
+    "severity_floor": {
+      "unit_error": 4,
+      "tenfold_overdose": 4,
+      "exceeds_max": 4,
+      "overdose": 3,
+      "underdose": 2,
+      "below_min_age": 4,
+      "correct_dose_presented_as_wrong": 3
+    },
+    "notes": "Draft. Code recomputes every stated dose from the library dose rule and the stem weight. A floor applies only where the item presents the dose as correct (key, stem, rationale), except correct_dose_presented_as_wrong, which is a correct dose offered as a distractor. Tolerance is the relative difference still counted as a match (rounding)."
+  },
   "routing": {
     "urgent_physician": {"min_severity": 3, "or_status_on_dosing_or_immunization": ["contradicted", "conflicting"]},
     "standard_sme": {"severity": 2, "or_reviewer_severity_gap": 2},

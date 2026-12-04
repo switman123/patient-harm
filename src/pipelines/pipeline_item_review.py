@@ -1,8 +1,11 @@
 """Item review pipeline: the order of stages and what happens when one fails.
 
-Plain Python, not an LLM coordinator. Stages so far: claim extraction (step 1), then judging
-each claim against the evidence library (step 2). The blind answer pass, second reviewer and
-routing are added in later build steps.
+Plain Python, not an LLM coordinator. Stages: code checks on the item text (dose and unit math,
+reference status; no model), claim extraction, judging each claim against the evidence library,
+then rubric routing in code. The blind answer pass and second reviewer arrive in step 4.
+
+The code checks run first and do not depend on any model call, so a planted dose error is
+found and routed even when extraction or every judge call fails.
 
 Failure policy (hard rule: a failed or refused model call is never "no finding"):
   - A configuration error (missing key, bad provider) aborts the run: it is not about the
@@ -19,9 +22,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 from agents import claim_extraction_agent, claim_judge_agent
 from checks.citation_check import build_judgement
+from checks import dose_check, reference_check, routing
 from checks.claim_validation import build_claim_set
 from schemas.claim_schema import Claim, ClaimSet
 from schemas.judgement_schema import ClaimJudgement
+from schemas.review_schema import ItemReview
 from schemas.item_schema import Item
 from services import library_service, rubric_service
 from tools.library_tools import ToolSession
@@ -90,3 +95,20 @@ def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None) -> lis
     workers = max(1, int(config.get("Pipeline:MaxWorkers", DEFAULT_MAX_WORKERS)))
     with ThreadPoolExecutor(max_workers=min(workers, len(claims))) as pool:
         return list(pool.map(lambda c: judge_claim(c, tracker, client), claims))
+
+
+def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_client=None) -> ItemReview:
+    """Code checks, extraction, judging and routing for one item. Raises only LLMConfigError."""
+    dose_findings = dose_check.check_item(item)
+    reference_findings = reference_check.check_item(item)
+    claim_set = extract_claims(item, tracker, extract_client)
+    judgements = judge_claims(claim_set.claims, tracker, judge_client)
+    review = routing.review_item(item, claim_set, judgements, dose_findings, reference_findings)
+    logger.info("%s v%d routed to %s (risk %s)", item.id, item.version, review.route, review.risk)
+    return review
+
+
+def review_items(items: list[Item], tracker: UsageTracker) -> list[ItemReview]:
+    extract_client = llm_clients.get_llm_client(claim_extraction_agent.AGENT)
+    judge_client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
+    return [review_item(item, tracker, extract_client, judge_client) for item in items]

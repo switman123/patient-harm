@@ -6,8 +6,8 @@
 | 0.5 | ABP CCDS v2 structure (Anthropic SDK variant), config loader, `llm_clients` (Foundry + LiteLLM via abp-ai-client), item source switch, expanded synthetic data | Offline tests pass with fake clients; CLI lists items from config | Done |
 | 1 | Claim extraction: one structured-output call; code verifies quotes and assigns part and role from the key | One synthetic item becomes claims tagged by part, role and topic | Done |
 | 2 | Evidence library search as tools (MCP as a transport over them) | Quoted citations pass a word-for-word code check | Done |
-| 3 | Code checks and rubric routing | Planted tenfold and unit errors (ITEM-002, ITEM-005) are caught by code | Next |
-| 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | |
+| 3 | Code checks and rubric routing | Planted tenfold and unit errors (ITEM-002, ITEM-005) are caught by code | Done |
+| 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | Next |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -19,7 +19,14 @@ Notes
 - Only the claim judge is a tool-using agent loop. Extraction, blind answer and comment
   extraction are single structured-output calls with no tools; routing, dose math and quote
   checks are code.
-- Step 7 needs: the item bank schema, a read-only account, and the exam-security review.
+- Step 7 needs: a read-only account and the exam-security review. Schema, from the existing
+  comment API (reference only): `MOCAPeds.Question` (QuestionText, Rationale, domain joins),
+  answer text in `MOCAPeds.Choice`, comments in `MOCAPeds.DiplomateQuestionCommentResponseView`
+  joined to `MOCAPeds.DiplomateQuestionComment`. Connection via SQLAlchemy + pyodbc (ODBC 18).
+- Tavily web search (cleared for real items) is planned after step 3 as a judge tool limited to
+  trusted domains. Code cleans each query (short clinical keywords, never item text), keeps a copy
+  of every page returned for word-for-word quote checks, and web results can only raise a
+  currency flag; the curated library stays the authority.
   Item text must never leave ABP-controlled systems; Claude is reached through Foundry for that reason.
 - Live runs: `smoke-test` passed 2026-12-03 on Foundry Haiku and Azure gpt-5.2-chat via the proxy
   (connectivity and structured output only). `extract-claims --all` on Foundry Haiku 2026-12-03:
@@ -33,3 +40,11 @@ Notes
   session and the quote is in it word for word; the status must fit what is cited (not_found cites
   nothing, supported/contradicted cite current guidance only, conflicting cites two current
   documents, expired cites a retired one). Otherwise the judgement is needs_review.
+- Step 3: `check-doses` (offline, no model) recomputes every stated dose from library dose rules
+  and the stem weight and age, and flags retired references. `review-items --all` on Foundry Haiku
+  2026-12-04: ITEM-002 and ITEM-005 routed urgent_physician with risk 4 from code dose findings;
+  6 items urgent, 9 standard_sme, 1 content_specialist; 305 calls, $0.1229. Routing reads the
+  judge's status through the claim's role (a contradicted distractor is the item working).
+  Known gaps for step 4: severity exists only where code found a dose problem; ITEM-007 (age
+  contraindication without a dose) and ITEM-008 (unsafe sleep in the stem, judged not_found)
+  need reviewer severity; every stem patient-fact claim routes to content_specialist.

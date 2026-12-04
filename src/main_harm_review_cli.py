@@ -146,6 +146,68 @@ def cmd_judge_claims(args) -> int:
     return 0 if ok else 1
 
 
+def _items(args):
+    return item_bank_service.load_items() if args.all else [item_bank_service.get_item(i) for i in args.item_ids]
+
+
+def cmd_check_doses(args) -> int:
+    """OFFLINE: dose, unit and reference checks by code only. No model is called."""
+    from checks import dose_check, reference_check
+
+    flagged = False
+    for item in _items(args):
+        doses, refs = dose_check.check_item(item), reference_check.check_item(item)
+        if not doses and not refs:
+            continue
+        print("\n%s v%d" % (item.id, item.version))
+        for f in doses:
+            where = "%s %s" % (f.part, f.option) if f.option else f.part
+            verdict = ", ".join(f.problems) or ("ok" if f.matches else "not checked")
+            print("  %-13s %-28s stated %-30s expected %-32s %s%s" % (
+                where, f.text, f.stated, f.expected, verdict,
+                "  [severity %d]" % f.severity if f.severity is not None else ""))
+            for n in f.notes:
+                print("                note: %s" % n)
+            flagged = flagged or f.severity is not None
+        for r in refs:
+            print("  reference     %s is %s%s" % (r.doc_id, r.problem.replace("_", " "),
+                                                "; superseded by %s" % r.superseded_by if r.superseded_by else ""))
+            flagged = True
+    return 1 if flagged else 0
+
+
+def cmd_review_items(args) -> int:
+    """LIVE: code checks, extraction, judging and routing. Prints each item's route and risk."""
+    import json
+
+    from pipelines import pipeline_item_review
+    from utils.usage_tracker import UsageTracker
+
+    tracker = UsageTracker()
+    reviews = pipeline_item_review.review_items(_items(args), tracker)
+    if args.json:
+        print(json.dumps([r.model_dump(mode="json") for r in reviews], indent=2))
+    else:
+        for r in reviews:
+            print("\n%s v%d  route=%s  risk=%s  claims=%d" % (r.item_id, r.item_version, r.route,
+                                                            "not rated" if r.risk is None else r.risk,
+                                                            len(r.routed_claims)))
+            for reason in r.reasons:
+                print("  item: %s" % reason)
+            for c in r.routed_claims:
+                if args.verbose or c.route != "standard_sme" or c.severity is not None:
+                    where = "%s %s" % (c.part, c.option) if c.option else c.part
+                    print("  %-4s %-13s %-18s %-13s sev=%-4s %s" % (
+                        c.claim_id.rsplit("-", 1)[-1], where, c.route, c.item_status or "-",
+                        "-" if c.severity is None else c.severity, " | ".join(c.reasons)))
+        counts = {}
+        for r in reviews:
+            counts[r.route] = counts.get(r.route, 0) + 1
+        print("\nitems by route: %s" % ", ".join("%s=%d" % kv for kv in sorted(counts.items())))
+    print("cost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Patient harm review prototype (synthetic data only).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -163,8 +225,18 @@ def main(argv: list[str] | None = None) -> int:
     judge.add_argument("--all", action="store_true", help="every item from the configured source")
     judge.add_argument("--json", action="store_true", help="print claim sets and judgements as JSON")
     judge.set_defaults(func=cmd_judge_claims)
+    doses = sub.add_parser("check-doses", help="OFFLINE: dose, unit and reference checks by code only")
+    doses.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
+    doses.add_argument("--all", action="store_true", help="every item from the configured source")
+    doses.set_defaults(func=cmd_check_doses)
+    review = sub.add_parser("review-items", help="LIVE: code checks, claims, judging and rubric routing")
+    review.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
+    review.add_argument("--all", action="store_true", help="every item from the configured source")
+    review.add_argument("--json", action="store_true", help="print ItemReviews as JSON")
+    review.add_argument("--verbose", action="store_true", help="also list claims routed to standard_sme with no severity")
+    review.set_defaults(func=cmd_review_items)
     args = parser.parse_args(argv)
-    if args.command in ("extract-claims", "judge-claims") and bool(args.all) == bool(args.item_ids):
+    if args.command in ("extract-claims", "judge-claims", "check-doses", "review-items") and bool(args.all) == bool(args.item_ids):
         parser.error("%s needs either ITEM_ID(s) or --all, not both" % args.command)
 
     configure_logging()
