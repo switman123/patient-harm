@@ -6,15 +6,17 @@ again here. Anything wrong is kept visible rather than repaired silently:
   - a rating for a claim the reviewer was not given is dropped and listed as a problem;
   - a claim rated twice keeps its worst severity (when unsure, the more cautious reading);
   - a judged claim the reviewer did not rate is listed in `unrated_claim_ids`, which keeps that
-    claim away from the lowest-touch route.
+    claim away from the lowest-touch route;
+  - a harm-if-chosen rating for an option that is not a distractor is dropped and listed; a
+    distractor rated twice keeps the worst; one not rated is listed in `unrated_distractors`.
 """
 
 from pydantic import ValidationError
 
 from schemas.claim_schema import Claim
 from schemas.item_schema import Item
-from schemas.reviewer_schema import (BlindAnswer, BlindAnswerOutput, ClaimRating, HarmReviewOutput, Omission,
-                                     ReviewerReport)
+from schemas.reviewer_schema import (BlindAnswer, BlindAnswerOutput, ClaimRating, DistractorHarm, HarmReviewOutput,
+                                     Omission, ReviewerReport)
 from services import rubric_service
 
 
@@ -35,7 +37,8 @@ def build_blind_answer(item: Item, reviewer: str, raw, model: str = "") -> Blind
 
 
 def build_reviewer_report(claims: list[Claim], reviewer: str, raw, model: str = "",
-                          prompt_sha256: str = "") -> ReviewerReport:
+                          prompt_sha256: str = "", distractors: list[str] | None = None) -> ReviewerReport:
+    """`distractors`: the item's wrong options; each needs a harm-if-chosen rating (None: not checked)."""
     base = dict(reviewer=reviewer, model=model, prompt_sha256=prompt_sha256)
     try:
         out = HarmReviewOutput.model_validate(raw)
@@ -58,5 +61,16 @@ def build_reviewer_report(claims: list[Claim], reviewer: str, raw, model: str = 
     if unrated:
         problems.append("did not rate %s" % ", ".join(unrated))
     omissions = [Omission(reviewer=reviewer, **o.model_dump()) for o in out.omissions]
+    harm = {}
+    for d in out.distractor_harm:
+        if distractors is not None and d.option not in distractors:
+            problems.append("harm rating for %s dropped: not a distractor" % d.option)
+            continue
+        if d.option not in harm or d.severity > harm[d.option].severity:  # rated twice: keep the worst
+            harm[d.option] = DistractorHarm(**d.model_dump())
+    unrated_options = [o for o in distractors or [] if o not in harm]
+    if unrated_options:
+        problems.append("did not rate harm if chosen for %s" % ", ".join(unrated_options))
     return ReviewerReport(outcome="ok", ratings=list(ratings.values()), omissions=omissions,
-                          unrated_claim_ids=unrated, problems=problems, **base)
+                          unrated_claim_ids=unrated, distractor_harm=list(harm.values()),
+                          unrated_distractors=unrated_options, problems=problems, **base)

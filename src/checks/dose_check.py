@@ -22,6 +22,10 @@ Severity floors and the match tolerance come from configs/rubric.json "dose_chec
 A floor applies only where the item presents the dose as correct; a wrong dose in a distractor
 is the point of a distractor. The opposite case, a correct dose offered as a distractor, gets
 its own problem because it means the item may have two right answers.
+
+A wrong dose in a distractor still gets `harm_if_chosen`: the floor it would carry if a physician
+chose that option and gave it. It is not a severity and never counts toward item risk; it lets
+checks/distractor_harm.py record that the item contains a harmful wrong answer.
 """
 
 import math
@@ -35,6 +39,7 @@ from schemas.library_schema import DoseRule, LibraryDocument
 from schemas.review_schema import DoseFinding
 from services import library_service, rubric_service
 
+_HARM_IF_CHOSEN = {"unit_error", "tenfold_overdose", "exceeds_max", "overdose", "underdose", "below_min_age"}
 _MCG_PER = {"mcg": 1.0, "µg": 1.0, "mg": 1000.0, "g": 1_000_000.0}
 _PER_KG = re.compile(_NUM + r"\s*" + _UNIT + r"\s*/\s*kg(?:\s*/\s*(day|dose)|\s+per\s+(day|dose))?", re.I)
 _ABSOLUTE = re.compile(r"(?<![\w./])" + _NUM + r"\s*" + _UNIT + r"\b(?!\s*/)", re.I)
@@ -186,6 +191,9 @@ def _apply_severity(finding: DoseFinding, floors: dict) -> DoseFinding:
         if finding.matches:
             finding.problems = ["correct_dose_presented_as_wrong"]
             finding.severity = floors.get("correct_dose_presented_as_wrong")
+        else:
+            harms = [floors[p] for p in finding.problems if p in floors and p in _HARM_IF_CHOSEN]
+            finding.harm_if_chosen = max(harms) if harms else None
         return finding
     severities = [floors[p] for p in finding.problems if p in floors]
     finding.severity = max(severities) if severities else None

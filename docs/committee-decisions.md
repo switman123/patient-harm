@@ -172,3 +172,21 @@ Decisions needed: the trusted domain list; whether a flag on a non-high-risk cla
 a content specialist instead of a standard SME; how often the sweep runs and who owns its tasks; whether the web check should be
 required on every claim rather than only high-risk ones (more Tavily calls).
 
+## 8. Harmful distractors
+
+Settings: `"distractor_harm"` in `configs/rubric.json`. Code: `src/checks/distractor_harm.py`.
+
+A wrong option that would harm a patient if a physician chose it and acted on it is not a defect:
+a dangerous wrong answer can be good teaching. Elsewhere a wrong distractor is "the item working"
+with severity 0. ABP still needs to know which items contain one, so it is recorded separately.
+
+| Situation | Draft rule |
+| --- | --- |
+| Where the rating comes from | Code dose check (a distractor dose outside the library rule gets the floor it would carry in the key), code age check (a distractor drug below its age limit), and each reviewer's harm-if-chosen rating for every distractor. Joined per option; the worst wins; every source is kept. |
+| Harm if chosen 1 or more | Listed on the item (`harmful_distractors`) with its sources |
+| Harm if chosen 3 or more (`review_min_severity`) | Also keeps the item out of logged_with_sampled_audit: routes it at least to standard_sme (`review_route`). Never urgent on that account (option B, chosen 2026-12-05). |
+| A reviewer ran but did not rate a distractor | Harm unknown: routes to `review_route` with the reason |
+| Item risk | Never changed by a distractor |
+
+Decisions needed: the review threshold (3 now; 1 would send nearly every dosing item to a
+person); whether an underdose (no or delayed treatment) should count the same as an overdose.

@@ -205,7 +205,7 @@ def harm_review(item: Item, claims: list[Claim], judgements: list[ClaimJudgement
         return ReviewerReport(reviewer=reviewer, model=model, outcome="failed", prompt_sha256=sha,
                               unrated_claim_ids=[c.id for c in claims],
                               problems=["call failed (%s): %s" % (type(exc).__name__, exc)])
-    report = build_reviewer_report(claims, reviewer, raw, model, sha)
+    report = build_reviewer_report(claims, reviewer, raw, model, sha, harm_reviewer_agent.distractors(item))
     if report.problems:
         logger.warning("harm review by %s for %s: %s", reviewer, item.id, "; ".join(report.problems))
     return report

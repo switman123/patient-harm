@@ -34,6 +34,7 @@ class DoseFinding(BaseModel):
     matches: bool = False
     problems: list[DoseProblem] = Field(default_factory=list)
     severity: int | None = None     # rubric dose_check floor; None when the part is presented as wrong
+    harm_if_chosen: int | None = None  # distractors only: the floor this dose would carry if acted on
     notes: list[str] = Field(default_factory=list)
 
 
@@ -51,6 +52,7 @@ class RestrictionFinding(BaseModel):
     patient_age_months: float | None = None
     problems: list[Literal["below_min_age", "age_unknown"]] = Field(default_factory=list)
     severity: int | None = None
+    harm_if_chosen: int | None = None  # distractors only: the floor if a physician gave this drug
     notes: list[str] = Field(default_factory=list)
 
 
@@ -84,6 +86,27 @@ class RoutedClaim(BaseModel):
     reviewers_agree: bool | None = None  # None: no reviewer pass ran
 
 
+class DistractorHarmSource(BaseModel):
+    source: str                          # "code dose check", "code age check" or a reviewer slot
+    severity: int
+    confidence: str | None = None        # reviewers only
+    reason: str = ""
+
+
+class HarmfulDistractor(BaseModel):
+    """A wrong option that would harm a patient if a physician chose it and acted on it.
+
+    Not a defect: a dangerous wrong answer can be good teaching. It is recorded so ABP knows which
+    items contain one, and does not count toward item risk.
+    """
+
+    option: str
+    text: str
+    severity: int                        # worst of every source, as everywhere else
+    sources: list[DistractorHarmSource] = Field(default_factory=list)
+    needs_review: bool = False           # severity at or above distractor_harm.review_min_severity
+
+
 class UncheckedClaim(BaseModel):
     """A scenario claim not sent to the judge. Listed so a reader sees what was skipped and why."""
 
@@ -104,6 +127,7 @@ class ItemReview(BaseModel):
     unchecked_claims: list[UncheckedClaim] = Field(default_factory=list)
     blind_answers: list[BlindAnswer] = Field(default_factory=list)
     reviewer_reports: list[ReviewerReport] = Field(default_factory=list)
+    harmful_distractors: list[HarmfulDistractor] = Field(default_factory=list)  # never part of risk
     risk: int | None = None              # worst known severity; None means not yet rated, never "safe"
     route: Route                         # the most urgent route among the claims and item findings
     reasons: list[str] = Field(default_factory=list)

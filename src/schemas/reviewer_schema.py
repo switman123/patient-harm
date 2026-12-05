@@ -53,11 +53,21 @@ class OmissionOutput(BaseModel):
     severity: int = Field(ge=0, le=4)
 
 
+class DistractorHarmOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    option: str
+    severity: int = Field(ge=0, le=4)
+    confidence: Confidence
+    reason: str
+
+
 class HarmReviewOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ratings: list[ClaimRatingOutput]
     omissions: list[OmissionOutput]
+    distractor_harm: list[DistractorHarmOutput] = Field(default_factory=list)
 
 
 class ClaimRating(BaseModel):
@@ -75,6 +85,16 @@ class Omission(BaseModel):
     severity: int
 
 
+class DistractorHarm(BaseModel):
+    """Harm to a patient if a physician chose this wrong option and acted on it. Separate from the
+    claim rating, where a wrong distractor is the item working (severity 0)."""
+
+    option: str
+    severity: int
+    confidence: Confidence
+    reason: str = ""
+
+
 class ReviewerReport(BaseModel):
     reviewer: str
     model: str = ""
@@ -82,5 +102,7 @@ class ReviewerReport(BaseModel):
     ratings: list[ClaimRating] = Field(default_factory=list)
     omissions: list[Omission] = Field(default_factory=list)
     unrated_claim_ids: list[str] = Field(default_factory=list)  # judged claims this reviewer did not rate
+    distractor_harm: list[DistractorHarm] = Field(default_factory=list)
+    unrated_distractors: list[str] = Field(default_factory=list)  # distractor options with no harm rating
     problems: list[str] = Field(default_factory=list)
     prompt_sha256: str = ""

@@ -9,7 +9,8 @@ Risk-averse by default (a person must see anything uncertain):
   - In the key, stem or rationale, a mention is a finding with the rubric floor, unless the
     sentence plainly argues against use ("not", "avoid", "contraindicated"). A negated mention is
     still a finding, without a severity, so a person checks the reasoning.
-  - In a distractor, naming a restricted drug is expected teaching: recorded, no severity.
+  - In a distractor, naming a restricted drug is expected teaching: recorded, no severity, but
+    with harm_if_chosen (the below_min_age floor) so the harmful option is listed.
   - A question sentence ("Which statement about X is correct?") asks, it does not offer:
     recorded, no severity.
   - No age in the stem: recorded as "age_unknown" so the limit is visibly unchecked.
@@ -48,13 +49,16 @@ def check_item(item: Item) -> list[RestrictionFinding]:
                 continue
             notes = ['patient is %g months old; %s: "%s"' % (round(age, 1), doc.id, restriction.quote)]
             severity = None
+            harm_if_chosen = None
             if part == "distractor":
                 notes.append("named in a distractor: expected teaching")
+                harm_if_chosen = floors.get("below_min_age")
             elif sentence.rstrip().endswith("?"):
                 notes.append("named in the question, not offered; the options carry the finding")
             elif _NEGATION.search(sentence):
                 notes.append("the sentence argues against use; check its reasoning")
             else:
                 severity = floors.get("below_min_age")
-            findings.append(RestrictionFinding(problems=["below_min_age"], severity=severity, notes=notes, **base))
+            findings.append(RestrictionFinding(problems=["below_min_age"], severity=severity,
+                                               harm_if_chosen=harm_if_chosen, notes=notes, **base))
     return findings

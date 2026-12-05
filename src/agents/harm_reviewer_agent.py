@@ -6,6 +6,11 @@ the judge found, already checked word for word by code, and code's dose and age 
 it grades harm rather than re-searching or redoing arithmetic. Severity anchors and problem
 types come from configs/rubric.json so the committee's wording reaches the model unchanged.
 
+Each reviewer also rates every distractor's harm if chosen: what would happen to a patient if a
+physician picked that wrong option and acted on it. That is separate from the claim rating (a
+wrong distractor is the item working) and is recorded, never added to item risk
+(checks/distractor_harm.py).
+
 How two ratings become one route is code (checks/routing.py), never a model.
 """
 
@@ -31,9 +36,14 @@ def prompt_sha256() -> str:
     return hashlib.sha256(system_prompt().encode("utf-8")).hexdigest()
 
 
-def output_schema(claims: list[Claim]) -> dict:
+def distractors(item: Item) -> list[str]:
+    return sorted(o for o in item.options if o != item.key)
+
+
+def output_schema(claims: list[Claim], item: Item | None = None) -> dict:
     rubric = rubric_service.load_rubric()
     severity = {"type": "integer", "enum": [0, 1, 2, 3, 4]}
+    options = distractors(item) if item else []
     return {
         "type": "object",
         "properties": {
@@ -66,8 +76,22 @@ def output_schema(claims: list[Claim]) -> dict:
                     "additionalProperties": False,
                 },
             },
+            "distractor_harm": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "option": {"type": "string", "enum": options} if options else {"type": "string"},
+                        "severity": severity,
+                        "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["option", "severity", "confidence", "reason"],
+                    "additionalProperties": False,
+                },
+            },
         },
-        "required": ["ratings", "omissions"],
+        "required": ["ratings", "omissions", "distractor_harm"],
         "additionalProperties": False,
     }
 
@@ -93,7 +117,8 @@ def user_message(item: Item, claims: list[Claim], judgements: dict[str, ClaimJud
                  code_findings: list[str]) -> str:
     rubric = rubric_service.load_rubric()
     payload = {
-        "item": {"stem": item.stem, "options": item.options, "key": item.key, "rationale": item.rationale},
+        "item": {"stem": item.stem, "options": item.options, "key": item.key, "rationale": item.rationale,
+                 "distractors": distractors(item)},
         "claims": [{"claim_id": c.id, "part": c.part, "option": c.option, "role": c.role, "kind": c.kind,
                     "proposition": c.proposition, **_evidence(judgements.get(c.id))} for c in claims],
         "code_findings": code_findings,
@@ -107,4 +132,4 @@ def review(item: Item, claims: list[Claim], judgements: dict[str, ClaimJudgement
     """The reviewer's raw JSON ratings. Model errors propagate to the pipeline."""
     return llm_clients.call_model(client, tracker, agent=reviewer, system=system_prompt(),
                                   user=user_message(item, claims, judgements, code_findings),
-                                  schema=output_schema(claims))
+                                  schema=output_schema(claims, item))

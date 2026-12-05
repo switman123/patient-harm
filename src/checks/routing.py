@@ -42,6 +42,10 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    conflicting guidance routes the claim at least to "currency_flag_route", or to
    "currency_flag_high_risk_route" when the claim is high-risk. Flags never change status or
    severity; the judgement is already needs_review, so the claim cannot be logged.
+7. Harmful distractors (rubric "distractor_harm", checks/distractor_harm.py): a wrong option that
+   would harm a patient if chosen is listed on the item with its sources. It never counts toward
+   risk. At or above review_min_severity, or when a reviewer did not rate a distractor, it routes
+   the item at least to review_route (a person sees it; it is not urgent on that account).
 
 Item risk is the worst known severity among its claims and item-level findings, never a sum,
 and None when nothing has been rated yet (which is not the same as "no risk").
@@ -49,6 +53,7 @@ and None when nothing has been rated yet (which is not the same as "no risk").
 
 import re
 
+from checks import distractor_harm
 from checks.item_text import DOSE, names
 from checks.quote_check import normalize
 from schemas.claim_schema import Claim, ClaimSet
@@ -313,6 +318,10 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
             continue
         reasons.append("item cites %s %s%s" % (r.problem.replace("_", " "), r.doc_id,
                                               "; superseded by %s" % r.superseded_by if r.superseded_by else ""))
+    harmful = distractor_harm.harmful_distractors(item, dose_findings, restriction_findings, reviewer_reports)
+    harm_routes, harm_reasons = distractor_harm.routes_and_reasons(harmful, reviewer_reports)
+    routes += harm_routes  # never severities: a harmful wrong answer is not item risk
+    reasons += harm_reasons
     blind_routes, blind_reasons = _blind(item, blind_answers)
     routes += blind_routes
     reasons += blind_reasons
@@ -335,5 +344,6 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
                       dose_findings=dose_findings, restriction_findings=restriction_findings,
                       reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
                       blind_answers=blind_answers or [], reviewer_reports=reviewer_reports or [],
+                      harmful_distractors=harmful,
                       risk=max(severities) if severities else None, route=_most_urgent(routes), reasons=reasons,
                       library_version=library_service.library_version())
