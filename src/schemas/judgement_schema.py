@@ -5,7 +5,10 @@ ClaimJudgement is what code builds after checking every citation word for word a
 library document it names. The model's evidence status is kept as it said it, but a judgement
 only counts as `verified` when every check passes; otherwise a person reviews it.
 
-Severity and routing are not here yet: they arrive with the rubric checks (build step 3).
+Currency flags are the only use of the web: a passage from a trusted site suggesting the library's
+guidance on the claim may be outdated or contradicted. They never change the status or count as a
+citation; code checks each one against the page the judge's search returned, and a flag sends the
+claim to a person.
 """
 
 from typing import Literal
@@ -23,6 +26,14 @@ class Citation(BaseModel):
     quote: str
 
 
+class CurrencyFlag(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    quote: str
+    note: str
+
+
 class JudgeOutput(BaseModel):
     """The judge model's answer. Not trusted until checks/citation_check.py passes it."""
 
@@ -31,6 +42,7 @@ class JudgeOutput(BaseModel):
     status: EvidenceStatus
     citations: list[Citation]
     explanation: str
+    currency_flags: list[CurrencyFlag] = Field(default_factory=list)
 
 
 class CitationResult(BaseModel):
@@ -42,6 +54,16 @@ class CitationResult(BaseModel):
     overdue: bool = False  # a current document past its review_due date
 
 
+class CurrencyFlagResult(BaseModel):
+    url: str
+    quote: str
+    note: str = ""
+    ok: bool
+    reason: str = ""
+    retrieved: str = ""  # when the page was fetched
+    sha256: str = ""  # the saved copy of the page the quote was checked against
+
+
 class ClaimJudgement(BaseModel):
     claim_id: str
     item_id: str
@@ -49,6 +71,7 @@ class ClaimJudgement(BaseModel):
     status: EvidenceStatus | None = None  # None only when the judge call failed
     explanation: str = ""
     citations: list[CitationResult] = Field(default_factory=list)
+    currency_flags: list[CurrencyFlagResult] = Field(default_factory=list)
     problems: list[str] = Field(default_factory=list)
     library_version: str = ""
     tool_calls: list[dict] = Field(default_factory=list)

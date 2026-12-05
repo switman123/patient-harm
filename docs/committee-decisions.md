@@ -150,3 +150,25 @@ the other vendor missed is why there are two.
 Decisions needed: the blind rules once measured on real items (synthetic items cannot settle
 them); whether omission corroboration should be per item or per gap; `agree_max_gap`; and
 whether low confidence alone should block logging.
+
+## 7. Web search (Tavily)
+
+Settings: `"web_search"` in `configs/rubric.json`; `WebSearch` and `Tavily` in config.
+
+The curated library stays the authority. The web is used for one thing: noticing that guidance
+may have changed.
+
+| Situation | Draft rule |
+| --- | --- |
+| Which sites | Only `WebSearch:TrustedDomains` and their subdomains (draft: aap.org, cdc.gov, fda.gov, dailymed.nlm.nih.gov). Results from any other site are dropped by code. |
+| What leaves ABP | A query of at most 12 clinical keywords written by the judge. Code refuses one with exam wording, an option letter, or 6+ consecutive words copied from the item; the judge is told why. Every query sent is recorded. |
+| A web page agrees or says nothing new | No effect |
+| A trusted page states newer or different guidance than the library | A currency flag: the evidence status and severity are unchanged, the claim cannot be logged, and it goes to a standard SME, or to an urgent physician when the claim is high-risk |
+| The judge raises a flag code cannot confirm (page not returned, quote not word for word) | Treated the same, with the reason shown |
+| A high-risk claim (drug, dose, vaccine, care given, or the keyed answer) | The judge must search the web (`require_check_on_high_risk`). Code checks the tool trace: if no search was sent and answered (never called, every query refused by the guard, or every call failed), the judgement is needs_review with "web currency not checked", so "found nothing newer" is never confused with "never looked". A search that finds nothing counts as checked. Other claims may skip the web. |
+| Library currency sweep | For each current document with an `issuer_domain`, search that site for pages published since it. Each page found is a curator task; nothing edits the library. "None found" is not proof a document is current. |
+
+Decisions needed: the trusted domain list; whether a flag on a non-high-risk claim should go to
+a content specialist instead of a standard SME; how often the sweep runs and who owns its tasks; whether the web check should be
+required on every claim rather than only high-risk ones (more Tavily calls).
+

@@ -59,6 +59,7 @@ class LibraryDocument(BaseModel):
     superseded_by: str | None = None
     retrieved: date
     review_due: date | None = None  # required unless retired; see _current_docs_have_a_review_date
+    issuer_domain: str | None = None  # the publisher's website, searched by the currency sweep
     license: str
     topics: list[str] = Field(default_factory=list)
     drugs: list[str] = Field(default_factory=list)
@@ -92,3 +93,32 @@ class Library(BaseModel):
     library_version: str
     notice: str
     documents: list[LibraryDocument]
+
+
+class CurrencyCandidate(BaseModel):
+    """A page the sweep found on the issuer's site, published after the document. For a curator."""
+
+    url: str
+    title: str = ""
+    published: str = ""  # as the search reported it, often empty
+    retrieved: str
+    sha256: str  # the saved copy of the page
+
+
+class CurrencyTask(BaseModel):
+    """One library document checked by the currency sweep. Never edits the library.
+
+    outcome: "candidates" (a curator should check whether any page supersedes the document),
+    "none_found" (the search returned nothing newer; this is not proof the document is current),
+    "skipped" (no issuer domain, or it is not trusted) or "failed" (the search errored).
+    """
+
+    doc_id: str
+    source: str
+    published: date
+    review_due: date | None = None
+    issuer_domain: str | None = None
+    query: str = ""
+    outcome: Literal["candidates", "none_found", "skipped", "failed"]
+    reason: str = ""
+    candidates: list[CurrencyCandidate] = Field(default_factory=list)

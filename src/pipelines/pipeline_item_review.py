@@ -36,7 +36,7 @@ from schemas.judgement_schema import ClaimJudgement
 from schemas.review_schema import DoseFinding, ItemReview, RestrictionFinding, UncheckedClaim
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from schemas.item_schema import Item
-from services import library_service, rubric_service
+from services import library_service, rubric_service, web_search_service
 from tools.library_tools import ToolSession
 from utils import llm_clients
 from utils.config_loader import config
@@ -80,33 +80,57 @@ def extract_claims_for_items(items: list[Item], tracker: UsageTracker, client=No
     return [extract_claims(item, tracker, client) for item in items]
 
 
-def judge_claim(claim: Claim, tracker: UsageTracker, client) -> ClaimJudgement:
+def guard_texts(item: Item | None, claim: Claim) -> list[str]:
+    """Text a web query must not copy: the claim's source text and, when known, the whole item."""
+    texts = [claim.quote]
+    if item is not None:
+        texts += [item.stem, item.rationale, *item.options.values()]
+    return texts
+
+
+def web_check(claim: Claim) -> str | None:
+    """Whether the judge must search the web for this claim: "required", "optional" or None (off).
+
+    Required for a claim code calls high-risk (the same signals routing uses), unless the rubric
+    switch web_search.require_check_on_high_risk is false. Code enforces it from the tool trace.
+    """
+    if not web_search_service.enabled():
+        return None
+    required = rubric_service.load_rubric().get("web_search", {}).get("require_check_on_high_risk", True)
+    return "required" if required and routing.high_risk_signals(claim) else "optional"
+
+
+def judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None) -> ClaimJudgement:
     """Judge one claim. Raises only LLMConfigError."""
     sha = claim_judge_agent.prompt_sha256()
-    session = ToolSession(claim_judge_agent.AGENT)
+    session = ToolSession(claim_judge_agent.AGENT, guard_texts=guard_texts(item, claim))
+    check = web_check(claim)
     try:
-        raw = claim_judge_agent.judge(claim, client, tracker, session)
+        raw = claim_judge_agent.judge(claim, client, tracker, session, web_check=check)
     except _ITEM_FAILURES as exc:
         logger.error("claim judge failed for %s: %s: %s", claim.id, type(exc).__name__, exc)
         return ClaimJudgement(claim_id=claim.id, item_id=claim.item_id, outcome="failed",
                               problems=["judge call failed (%s): %s" % (type(exc).__name__, exc)],
                               library_version=library_service.library_version(),
                               tool_calls=session.trace, prompt_sha256=sha)
-    judgement = build_judgement(claim, raw, session.seen_doc_ids, tool_calls=session.trace, prompt_sha256=sha)
+    judgement = build_judgement(claim, raw, session.seen_doc_ids, tool_calls=session.trace, prompt_sha256=sha,
+                                web_pages=session.web_pages, web_check_required=check == "required")
     if judgement.outcome != "verified":
         logger.warning("judgement for %s is %s: %s", claim.id, judgement.outcome, "; ".join(judgement.problems))
     return judgement
 
 
-def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None) -> list[ClaimJudgement]:
+def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None,
+                 item: Item | None = None) -> list[ClaimJudgement]:
     """Judge claims in parallel; results come back in the order of `claims`."""
     if not claims:
         return []
+    web_search_service.check_config()  # enabled without a key aborts the run, not one claim
     if client is None:
         client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
     workers = max(1, int(config.get("Pipeline:MaxWorkers", DEFAULT_MAX_WORKERS)))
     with ThreadPoolExecutor(max_workers=min(workers, len(claims))) as pool:
-        return list(pool.map(lambda c: judge_claim(c, tracker, client), claims))
+        return list(pool.map(lambda c: judge_claim(c, tracker, client, item), claims))
 
 
 def select_for_judging(claims: list[Claim]) -> tuple[list[Claim], list[UncheckedClaim]]:
@@ -202,7 +226,7 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
         blind = [pool.submit(blind_answer, item, slot, tracker, client) for slot, client in reviewers.items()]
         claim_set = extract_claims(item, tracker, extract_client)
         to_judge, unchecked = select_for_judging(claim_set.claims)
-        judgements = judge_claims(to_judge, tracker, judge_client)
+        judgements = judge_claims(to_judge, tracker, judge_client, item)
         blind_answers = [f.result() for f in blind]
         reports = None
         if reviewers:

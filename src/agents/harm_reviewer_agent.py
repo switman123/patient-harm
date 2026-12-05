@@ -81,8 +81,12 @@ def _evidence(judgement: ClaimJudgement | None) -> dict:
             doc = library_service.get_document(c.doc_id)
             passages.append({"doc_id": c.doc_id, "source": doc.source if doc else "", "doc_status": c.doc_status,
                              "quote": c.quote})
-    return {"library_status": judgement.status, "evidence_checked": judgement.outcome == "verified",
+    view = {"library_status": judgement.status, "evidence_checked": judgement.outcome == "verified",
             "passages": passages}
+    flags = [{"url": f.url, "quote": f.quote, "note": f.note} for f in judgement.currency_flags if f.ok]
+    if flags:  # checked word for word; possibly newer guidance than the library, not settled evidence
+        view["web_currency_flags"] = flags
+    return view
 
 
 def user_message(item: Item, claims: list[Claim], judgements: dict[str, ClaimJudgement],

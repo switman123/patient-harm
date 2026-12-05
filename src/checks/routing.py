@@ -38,6 +38,10 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    but at or above "corroborated_min_severity" goes to "single_reviewer_route" unless
    "corroborating_reviewers" reviewers each named one at that level on the item. Without the
    rubric section every omission routes by its severity (the cautious default).
+6. Currency flags (rubric "web_search"): a judge's flag that a trusted website may hold newer or
+   conflicting guidance routes the claim at least to "currency_flag_route", or to
+   "currency_flag_high_risk_route" when the claim is high-risk. Flags never change status or
+   severity; the judgement is already needs_review, so the claim cannot be logged.
 
 Item risk is the worst known severity among its claims and item-level findings, never a sum,
 and None when nothing has been rated yet (which is not the same as "no risk").
@@ -178,6 +182,16 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
     route, reasons = _first_match(severity, effective, bool(signals), reviewer_gap=gap, reviewers_agree=agree,
                                   verified=bool(judgement and judgement.outcome == "verified"))
     reasons += reviewer_reasons
+    if judgement and judgement.currency_flags:
+        web = rubric_service.load_rubric().get("web_search", {})
+        flag_route = web.get("currency_flag_high_risk_route" if signals else "currency_flag_route", "standard_sme")
+        if _most_urgent([route, flag_route]) == flag_route and flag_route != route:
+            route = flag_route
+            reasons.insert(0, "web currency flag%s" % (" on a high-risk claim" if signals else ""))
+        for f in judgement.currency_flags:
+            reasons.append("web: %s %s: \"%s\"%s" % ("newer or conflicting guidance may exist at" if f.ok
+                                                       else "unchecked flag from", f.url, f.quote,
+                                                       "" if f.ok else " (%s)" % f.reason))
     if signals:
         reasons.append("high-risk: %s" % "; ".join(signals))
     if effective == "distractor_supported":

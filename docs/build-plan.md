@@ -10,6 +10,7 @@
 | 3b | Age restrictions by code, high-risk signals by code, claim kinds (patient details skipped, with a backstop), committee memo | ITEM-007 and ITEM-008 route urgent; patient details stop reaching content specialists | Done |
 | 3c | Scoring harness (scoring half of step 6, pulled forward) and edge-case items (no weight, overdue source, two drugs in one option) | Every run is scored against ground truth; the safety gate (no under-routing, nothing verified on an overdue source) passes | Done |
 | 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | Done |
+| 4b | Tavily web search: judge `search_web` tool for currency flags, query guard, library currency sweep | No item wording leaves in a query; only trusted domains are searched; a web page never changes a status; every flag is checked word for word and routes to a person; a high-risk claim with no web search sent is needs_review; the sweep only creates curator tasks | Built; judge loop run live on ITEM-002 |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -27,7 +28,7 @@ Notes
   joined to `MOCAPeds.DiplomateQuestionComment`. Connection via SQLAlchemy + pyodbc (ODBC 18).
   Item document references are in `MOCAPeds.References`: the seed list for the real library
   (recommended to live in SQL Server next to the items; licensed text stays out of git).
-- Tavily web search (cleared for real items) is planned after step 3 as a judge tool limited to
+- Tavily web search (cleared for real items) is built as step 4b, a judge tool limited to
   trusted domains. Code cleans each query (short clinical keywords, never item text), keeps a copy
   of every page returned for word-for-word quote checks, and web results can only raise a
   currency flag; the curated library stays the authority.
@@ -103,3 +104,19 @@ Notes
   is real: ITEM-001's blind answers matched the key this time. ITEM-010 (planted severity 2) was
   rated 1 by both reviewers, below planted, but still routed urgent by code (a contradicted
   high-risk vaccine claim): the reviewers can under-rate, which is why code floors stay.
+- Step 4b (Tavily): `services/web_search_service.py` is the only Tavily import. Key from
+  `Tavily:ApiKey` only (tavily-python would otherwise read TAVILY_API_KEY or search keyless);
+  every search uses include_domains from `WebSearch:TrustedDomains` and our own host check drops
+  anything else; each page returned is saved by sha256 under `data/interim/web_snapshots/`.
+  The judge gets `search_web` only when `WebSearch:Enabled` (off by default). Its query passes
+  `checks/query_guard.py` (at most 12 words, no exam wording or option letters, no run of 6
+  words copied from the item or claim) or is returned unsent with the reason; every attempt is
+  in the tool trace. Web pages never change status or citations: the judge may return
+  `currency_flags` (url, exact quote, note), which code checks against the saved page; any flag
+  makes the judgement needs_review and routes the claim to a standard SME, or urgent when
+  high-risk (rubric "web_search"). Checked flags are shown to the harm reviewers.
+  `library-currency-sweep` searches each current document's `issuer_domain` for pages published
+  since it and writes curator tasks to `reports/currency_sweeps/` (never edits the library);
+  synthetic documents have no issuer domain, so all are listed as skipped. `web-search-test
+  "<keywords>"` runs one live query. Not yet run live: needs `Tavily:ApiKey` in config.json.
+  On synthetic items the judge's web search can only find nothing (the drugs are invented).

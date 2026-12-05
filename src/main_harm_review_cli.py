@@ -6,6 +6,7 @@ The tool never edits or approves content: it reads items and reports findings.
 """
 
 import argparse
+import json
 import logging
 import sys
 from datetime import datetime
@@ -120,8 +121,9 @@ def cmd_judge_claims(args) -> int:
     tracker = UsageTracker()
     ok = True
     report = []
+    by_id = {i.id: i for i in items}
     for cs in pipeline_item_review.extract_claims_for_items(items, tracker):
-        judgements = pipeline_item_review.judge_claims(cs.claims, tracker)
+        judgements = pipeline_item_review.judge_claims(cs.claims, tracker, item=by_id.get(cs.item_id))
         ok = ok and cs.status == "ok" and all(j.outcome == "verified" for j in judgements)
         report.append({"claim_set": cs.model_dump(), "judgements": [j.model_dump() for j in judgements]})
         if args.json:
@@ -138,6 +140,9 @@ def cmd_judge_claims(args) -> int:
             for cit in j.citations:
                 print("       %s %s %s: \"%s\"%s" % ("ok " if cit.ok else "BAD", cit.doc_id, cit.doc_status,
                                                       cit.quote, "" if cit.ok else "  (%s)" % cit.reason))
+            for f in j.currency_flags:
+                print("       %s web %s: \"%s\"%s" % ("ok " if f.ok else "BAD", f.url, f.quote,
+                                                     "" if f.ok else "  (%s)" % f.reason))
             for p in j.problems:
                 print("       problem: %s" % p)
     if args.json:
@@ -200,6 +205,44 @@ def cmd_library_status(_args) -> int:
             "  -> %s" % d.superseded_by if d.superseded_by else ""))
     print("%d overdue" % overdue)
     return 1 if overdue else 0
+
+
+def cmd_library_currency_sweep(args) -> int:
+    """LIVE (Tavily): search each publisher's site for pages newer than our copy. Creates curator
+    tasks under reports/currency_sweeps/ and never edits the library. Exits 1 if any document has
+    candidates or a failed search, so a scheduler can raise it."""
+    from pipelines import pipeline_library_currency
+
+    tasks = pipeline_library_currency.sweep(args.doc_ids or None)
+    out = config.resolve_path("reports/currency_sweeps") / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "tasks.json").write_text(json.dumps([t.model_dump(mode="json") for t in tasks], indent=2),
+                                    encoding="utf-8")
+    for t in tasks:
+        print("  %-8s %-11s %s%s" % (t.doc_id, t.outcome, t.source, "  (%s)" % t.reason if t.reason else ""))
+        for c in t.candidates:
+            print("           %s  %s %s" % (c.url, c.published or "", c.title))
+    counts = {o: sum(t.outcome == o for t in tasks) for o in ("candidates", "none_found", "skipped", "failed")}
+    print("%s; tasks saved to %s" % (", ".join("%d %s" % (n, o) for o, n in counts.items()), out))
+    return 1 if counts["candidates"] or counts["failed"] else 0
+
+
+def cmd_web_search_test(args) -> int:
+    """LIVE (Tavily): run one query through the query guard and the trusted-domain search."""
+    from checks.query_guard import query_problems
+    from services import web_search_service
+
+    problems = query_problems(args.query, [])
+    if problems:
+        print("query not sent: %s" % "; ".join(problems))
+        return 1
+    pages = web_search_service.search(args.query)
+    print("trusted domains: %s" % ", ".join(web_search_service.trusted_domains()))
+    for p in pages:
+        print("  %s  %s" % (p["url"], p["published"]))
+        print("    %s  (%d chars saved as %s)" % (p["title"], len(p["text"]), p["sha256"][:12]))
+    print("%d page(s)" % len(pages))
+    return 0 if pages else 1
 
 
 def cmd_review_items(args) -> int:
@@ -325,6 +368,13 @@ def main(argv: list[str] | None = None) -> int:
     doses.set_defaults(func=cmd_check_doses)
     sub.add_parser("library-status", help="OFFLINE: library documents, status and review dates"
                    ).set_defaults(func=cmd_library_status)
+    sweep = sub.add_parser("library-currency-sweep", help="LIVE (Tavily): look for newer versions of library "
+                                                          "documents on their publishers' sites; curator tasks only")
+    sweep.add_argument("doc_ids", nargs="*", metavar="DOC_ID")
+    sweep.set_defaults(func=cmd_library_currency_sweep)
+    web = sub.add_parser("web-search-test", help="LIVE (Tavily): one keyword query on the trusted domains")
+    web.add_argument("query")
+    web.set_defaults(func=cmd_web_search_test)
     review = sub.add_parser("review-items", help="LIVE: code checks, claims, judging and rubric routing")
     review.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     review.add_argument("--all", action="store_true", help="every item from the configured source")

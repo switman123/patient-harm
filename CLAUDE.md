@@ -37,5 +37,9 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
   Azure `gpt-5.2-chat` (`AgentProviders:reviewer_b = "LiteLLM"`, `AgentModels:reviewer_b`; an Ollama
   model on the proxy is a config swap). Only `utils/litellm_client.py` imports `abp_ai_client`,
   and it passes our `config` in with `set_config`. Agents never import it.
+- Tavily web search: only `services/web_search_service.py` imports `tavily`; key from `Tavily:ApiKey`
+  only, every search restricted to `WebSearch:TrustedDomains`. Web pages can only raise currency
+  flags that route to a person; the curated library stays the authority. Queries pass
+  `checks/query_guard.py`: keywords only, never item wording.
 - Items come from `services/item_bank_service.py` (`ItemBank:Source`: `json` now, `sqlserver` in step 7).
 - Claude writes the code and explains each step. Stop after each step for review.

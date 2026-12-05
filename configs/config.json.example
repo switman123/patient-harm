@@ -80,6 +80,26 @@
         "SearchLimit": 5,
         "AsOf": ""
     },
+    // Tavily web search. The key is read only from here (never TAVILY_API_KEY); XXXX means not set.
+    "Tavily": {
+        "ApiKey": "XXXX"
+    },
+    "WebSearch": {
+        // Off by default. On: the claim judge gets search_web (currency flags only; the library stays
+        // the authority). The library-currency-sweep command needs only the key.
+        "Enabled": false,
+        // Every search is restricted to these domains and their subdomains. Draft list for the committee.
+        "TrustedDomains": ["aap.org", "cdc.gov", "fda.gov", "dailymed.nlm.nih.gov"],
+        "MaxResults": 5,
+        "SearchDepth": "basic",
+        "TimeoutSeconds": 30,
+        // Query guard: at most this many words, and no run of MaxVerbatimWords words copied from the item.
+        "MaxQueryWords": 12,
+        "MaxVerbatimWords": 6,
+        // Page text kept per result; a saved copy is what web quotes are checked against.
+        "MaxPageChars": 6000,
+        "SnapshotDirectory": "data/interim/web_snapshots"
+    },
     "Evaluation": {
         "ExpectedFindingsPath": "data/raw/synthetic/expected_findings.json"
     },
