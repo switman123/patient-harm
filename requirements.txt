@@ -11,4 +11,11 @@ openai==3.63.0
 mcp==2.3.0
 pydantic==2.14.4
 tavily-python==0.8.5
+# Telemetry: SQL Server (needs an ODBC driver for SQL Server installed) and Application Insights.
+pyodbc==5.5.0
+# 1.39+ removed an API the Azure exporter beta still imports; keep these three in step.
+opentelemetry-api==1.38.0
+opentelemetry-sdk==1.38.0
+opentelemetry-semantic-conventions==0.59b0
+azure-monitor-opentelemetry-exporter==1.0.0b45
 pytest==9.2.0

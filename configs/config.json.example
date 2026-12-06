@@ -84,6 +84,40 @@
     "Tavily": {
         "ApiKey": "XXXX"
     },
+    // Telemetry: one record per AI interaction (model call, tool-loop turn, web search), failed
+    // ones included. Both sinks are off by default. A sink switched on but not configured stops
+    // a live command before any model call; a sink failing mid-run never stops a review.
+    "Telemetry": {
+        "AppInsights": {
+            // Metadata only (ids, models, tokens, latency, cost, status, hashes); never item text.
+            "Enabled": false
+        },
+        "SqlServer": {
+            // The full record. Create the tables once with: telemetry-setup
+            "Enabled": false,
+            "Schema": "PatientHarm",
+            // true: request, response and tool input/output text are stored (exam content).
+            "StoreContent": true
+        },
+        "ShutdownTimeoutSeconds": 30
+    },
+    "ApplicationInsights": {
+        // Copy from the Application Insights resource: Overview > Essentials > Connection String.
+        "ConnectionString": "XXXX"
+    },
+    // SQL Server for telemetry (a write account; the item source in step 7 is separate and read-only).
+    "EnvironmentName": "Dev",
+    "DatabaseServer": "XXXX",
+    "DatabasePort": 1433,
+    "DatabaseName": "XXXX",
+    // "sql" (DatabaseUserName/DatabasePassword) or "windows" (the process's Windows account).
+    "DatabaseAuth": "sql",
+    "DatabaseUserName": "XXXX",
+    "DatabasePassword": "XXXX",
+    // Falls back to the newest installed "ODBC Driver NN for SQL Server", with a warning.
+    "DatabaseDriver": "ODBC Driver 18 for SQL Server",
+    "DatabaseTrustServerCertificate": true,
+
     "WebSearch": {
         // Off by default. On: the claim judge gets search_web (currency flags only; the library stays
         // the authority). The library-currency-sweep command needs only the key.

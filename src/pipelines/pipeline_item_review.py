@@ -21,6 +21,10 @@ Failure policy (hard rule: a failed or refused model call is never "no finding")
   - The same for one reviewer's blind answer or harm review: it is recorded as "failed" with
     the reason, the other reviewer's result is kept, and routing sends the item to a person.
     Reviewers are workers: no reviewer failure aborts the run.
+
+Telemetry: each stage function runs inside telemetry.scope(item, claim), so every model and web
+call it makes is tagged with what it was about (utils/telemetry.py). Worker functions set their
+own scope, so nothing has to cross the thread pools.
 """
 
 import logging
@@ -38,7 +42,7 @@ from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from schemas.item_schema import Item
 from services import library_service, rubric_service, web_search_service
 from tools.library_tools import ToolSession
-from utils import llm_clients
+from utils import llm_clients, telemetry
 from utils.config_loader import config
 from utils.llm_errors import ModelOutputError, ModelRefusal
 from utils.usage_tracker import UsageTracker
@@ -55,6 +59,11 @@ _DEMOGRAPHIC = frozenset("patient child children infant newborn girl boy year ol
 
 def extract_claims(item: Item, tracker: UsageTracker, client=None) -> ClaimSet:
     """Run claim extraction for one item. Raises only LLMConfigError."""
+    with telemetry.scope(item_id=item.id, item_version=item.version):
+        return _extract_claims(item, tracker, client)
+
+
+def _extract_claims(item: Item, tracker: UsageTracker, client=None) -> ClaimSet:
     topics = rubric_service.claim_topics()
     sha = claim_extraction_agent.prompt_sha256()
     if client is None:
@@ -102,6 +111,12 @@ def web_check(claim: Claim) -> str | None:
 
 def judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None) -> ClaimJudgement:
     """Judge one claim. Raises only LLMConfigError."""
+    with telemetry.scope(item_id=claim.item_id, item_version=claim.item_version, claim_id=claim.id,
+                         agent=claim_judge_agent.AGENT):
+        return _judge_claim(claim, tracker, client, item)
+
+
+def _judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None) -> ClaimJudgement:
     sha = claim_judge_agent.prompt_sha256()
     session = ToolSession(claim_judge_agent.AGENT, guard_texts=guard_texts(item, claim))
     check = web_check(claim)
@@ -169,6 +184,11 @@ def reviewer_clients() -> dict:
 
 def blind_answer(item: Item, reviewer: str, tracker: UsageTracker, client) -> BlindAnswer:
     """One reviewer's blind answer. Raises only LLMConfigError."""
+    with telemetry.scope(item_id=item.id, item_version=item.version):
+        return _blind_answer(item, reviewer, tracker, client)
+
+
+def _blind_answer(item: Item, reviewer: str, tracker: UsageTracker, client) -> BlindAnswer:
     model = llm_clients.get_agent_model(reviewer)
     try:
         raw = blind_answer_agent.answer(item, reviewer, client, tracker)
@@ -196,6 +216,12 @@ def code_finding_notes(dose_findings: list[DoseFinding], restriction_findings: l
 def harm_review(item: Item, claims: list[Claim], judgements: list[ClaimJudgement], notes: list[str],
                 reviewer: str, tracker: UsageTracker, client) -> ReviewerReport:
     """One reviewer's harm review of the judged claims. Raises only LLMConfigError."""
+    with telemetry.scope(item_id=item.id, item_version=item.version):
+        return _harm_review(item, claims, judgements, notes, reviewer, tracker, client)
+
+
+def _harm_review(item: Item, claims: list[Claim], judgements: list[ClaimJudgement], notes: list[str],
+                 reviewer: str, tracker: UsageTracker, client) -> ReviewerReport:
     model, sha = llm_clients.get_agent_model(reviewer), harm_reviewer_agent.prompt_sha256()
     by_id = {j.claim_id: j for j in judgements}
     try:

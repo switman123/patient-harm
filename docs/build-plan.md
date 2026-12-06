@@ -12,6 +12,7 @@
 | 4 | Pipeline (plain Python, not an LLM coordinator), blind answer pass, two reviewers from different vendors | Disagreement escalates; a failed reviewer routes to a person, never silent | Done |
 | 4b | Tavily web search: judge `search_web` tool for currency flags, query guard, library currency sweep | No item wording leaves in a query; only trusted domains are searched; a web page never changes a status; every flag is checked word for word and routes to a person; a high-risk claim with no web search sent is needs_review; the sweep only creates curator tasks | Built; judge loop run live on ITEM-002 |
 | 4c | Harmful distractors: harm if chosen from code dose and age checks and both reviewers | Every distractor is rated; harmful ones are listed on the item with sources; a severe one keeps the item out of logged_with_sampled_audit; item risk unchanged | Built; live on ITEM-001 and ITEM-008 (reviewer_b proxy down) |
+| 4d | Telemetry: every AI interaction (model call, tool-loop turn, web search, failures included) to Application Insights (metadata only) and SQL Server (full record) | Each interaction is recorded once with run, item and claim, models, tokens, latency, cost and status; no item text reaches App Insights; a telemetry failure never stops a review | Built; live 2026-12-05 to App Insights and SQL Server on DevOps02 (smoke-test, judge-claims ITEM-002) |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -121,3 +122,25 @@ Notes
   synthetic documents have no issuer domain, so all are listed as skipped. `web-search-test
   "<keywords>"` runs one live query. Not yet run live: needs `Tavily:ApiKey` in config.json.
   On synthetic items the judge's web search can only find nothing (the drugs are invented).
+- Step 4d (telemetry): `utils/telemetry.py` builds one Interaction per model call, tool-loop turn
+  (with each tool call's input and output) and Tavily search, failed ones included, at the three
+  choke points; pipeline stages tag them with `telemetry.scope(item, claim)`. Each live CLI
+  command is one run (`AiRun`: command, git commit, library version, totals, exit status).
+  Sinks, both off by default: Application Insights (`Telemetry:AppInsights:Enabled`,
+  `ApplicationInsights:ConnectionString`): OpenTelemetry GenAI spans, a root span per run, metadata
+  and sha256 hashes only, never prompt, response or tool text (our own TracerProvider with the bare
+  Azure Monitor exporter, so log lines and HTTP URLs are not exported). SQL Server
+  (`Telemetry:SqlServer:Enabled`, top-level `Database*` settings): `[PatientHarm].[AiRun]`,
+  `[AiInteraction]`, `[AiToolCall]` (`references/sql/telemetry_tables.sql`, created by
+  `telemetry-setup`), full request and response text when `StoreContent` is true; written by a
+  background thread with retries, so a review never waits on or fails because of the database.
+  A sink switched on but not configured stops a live command before any model call (exit 2).
+  Live 2026-12-05 on DevOps02 (SQL Server 2019, ODBC Driver 17 because 18 is not installed on
+  this machine; the code falls back with a warning): `smoke-test` recorded Claude ok and
+  reviewer_b failed (proxy 504); `judge-claims ITEM-002` recorded 30 interactions (1 extraction,
+  24 judge turns with 23 tool calls, 5 web searches), every one tagged with its item and claim,
+  $0.0191. Both sinks together: `judge-claims ITEM-002` 25 interactions, 0 failed, $0.0140; App Insights
+  accepted every batch. The exporter's own health counters (statsbeat) stay on: only an environment
+  variable turns them off. Open: retention of the content columns is a database
+  policy to agree with exam security; OpenTelemetry is pinned at 1.38.0 because the Azure exporter
+  beta breaks on 1.39+.

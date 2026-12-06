@@ -34,7 +34,9 @@ patient-harm/
 │   ├── schemas/               Pydantic contracts: item, claim, judgement, review, reviewer, library, comment, evaluation
 │   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later),
 │   │                          rubric_service (reads configs/rubric.json), library_service,
-│   │                          web_search_service (the only Tavily import; trusted domains, page copies)
+│   │                          web_search_service (the only Tavily import; trusted domains, page copies),
+│   │                          telemetry_appinsights_service (metadata-only GenAI spans),
+│   │                          telemetry_sql_service (full interaction record; the only pyodbc import)
 │   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md,
 │   │                          03_blind_answer.md, 04_harm_review.md
 │   └── utils/
@@ -44,13 +46,14 @@ patient-harm/
 │       ├── llm_errors.py      LLMConfigError, ModelRefusal, ModelOutputError
 │       ├── llm_result.py      provider-neutral response shape
 │       ├── prompt_loader.py   loads prompts anchored to its own file
+│       ├── telemetry.py       one record per AI interaction (model call, tool-loop turn, web search) to every sink
 │       └── usage_tracker.py   thread-safe token, latency and cost records
 ├── tests/                     conftest.py (src/ on sys.path, per-test temp config), fakes.py, test_*.py
 ├── scripts/run_tests.ps1      the one way to run tests
 ├── data/
 │   ├── raw/synthetic/         items, library, comments, expected_findings (all invented)
 │   ├── interim/  processed/  external/   (interim/web_snapshots/: saved web pages, gitignored)
-├── references/{sql,postman}/  SQL for the item bank goes in references/sql when built
+├── references/{sql,postman}/  sql/telemetry_tables.sql (run by telemetry-setup); item bank SQL when built
 ├── docs/                      build-plan.md, PROJECT_STRUCTURE.md, committee-decisions.md (plan .docx is gitignored)
 ├── notebooks/  reports/figures/  diagrams/  trained_models/  logs/
 ├── Docker/                    Dockerfile (+ msodbcsql18 for SQL Server) and entrypoint.sh
@@ -66,3 +69,6 @@ patient-harm/
   cross-cutting utilities.
 - Agents call `utils.llm_clients.call_model` only. Pipelines own order and failure policy;
   a failed reviewer call marks the claim for human review, never "no finding".
+- Telemetry is emitted at the choke points (`llm_clients.call_model`, `llm_clients.run_tool_loop`,
+  `web_search_service.search`), never by agents. Pipeline stages only set `telemetry.scope(item,
+  claim)`. The entry point configures the sinks and makes each live command one run.

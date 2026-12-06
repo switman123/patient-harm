@@ -9,7 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from utils import llm_clients  # noqa: E402
+from utils import llm_clients, telemetry  # noqa: E402
 from utils.config_loader import Config  # noqa: E402
 
 SYNTHETIC = ROOT / "data" / "raw" / "synthetic"
@@ -45,9 +45,11 @@ def isolated_config(tmp_path, monkeypatch):
     monkeypatch.setenv("CONFIG_DIR", str(tmp_path))
     Config._instance = None
     llm_clients._build_anthropic_client.cache_clear()
+    telemetry.reset()  # no sink or run leaks between tests
     yield tmp_path
     Config._instance = None
     llm_clients._build_anthropic_client.cache_clear()
+    telemetry.reset()
 
 
 @pytest.fixture

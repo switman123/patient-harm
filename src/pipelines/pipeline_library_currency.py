@@ -41,7 +41,8 @@ def sweep_document(doc: LibraryDocument) -> CurrencyTask:
                             % doc.issuer_domain, **base)
     query = sweep_query(doc)
     try:
-        pages = web_search_service.search(query, domains=[doc.issuer_domain], start_date=doc.published.isoformat())
+        pages = web_search_service.search(query, domains=[doc.issuer_domain], start_date=doc.published.isoformat(),
+                                          agent="library_currency_sweep")
     except web_search_service.WebSearchConfigError:
         raise
     except Exception as exc:  # one document's failure is recorded and the sweep continues

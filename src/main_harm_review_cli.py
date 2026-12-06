@@ -3,6 +3,10 @@
 Logging is configured here and only here. Step 0.5 provides `list-items`, which proves config,
 the item source and logging are wired; review commands arrive with build steps 1 onward.
 The tool never edits or approves content: it reads items and reports findings.
+
+Telemetry (utils/telemetry.py) is configured here too. Every command that can call a model or
+the web (LIVE_COMMANDS) is one telemetry run: started before the command, ended with its exit
+code (or the exception), and flushed before the process exits. Offline commands record nothing.
 """
 
 import argparse
@@ -12,6 +16,7 @@ import sys
 from datetime import datetime
 
 from services import item_bank_service
+from utils import telemetry
 from utils.config_loader import config
 
 logger = logging.getLogger(__name__)
@@ -27,6 +32,8 @@ def configure_logging() -> None:
     for handler in (logging.FileHandler(log_file, encoding="utf-8"), logging.StreamHandler()):
         handler.setFormatter(formatter)
         root.addHandler(handler)
+    # The Azure SDK logs every telemetry upload (URL and headers) at INFO; keep only its warnings.
+    logging.getLogger("azure").setLevel(logging.WARNING)
 
 
 def cmd_list_items(_args) -> int:
@@ -345,6 +352,53 @@ def cmd_evaluate_items(args) -> int:
     return 0 if report.safety_gate_passed else 1
 
 
+def cmd_telemetry_setup(_args) -> int:
+    """Create the telemetry schema and tables in SQL Server (idempotent; needs CREATE permission)."""
+    from services import telemetry_sql_service
+
+    try:
+        telemetry_sql_service.create_tables()
+    except telemetry.TelemetryConfigError as exc:
+        print("FAIL  %s" % exc)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - report any database error and exit non-zero
+        logger.error("telemetry-setup failed: %s: %s", type(exc).__name__, exc)
+        print("FAIL  %s: %s" % (type(exc).__name__, exc))
+        return 1
+    s = telemetry_sql_service.schema()
+    print("telemetry tables ready: [%s].[AiRun], [%s].[AiInteraction], [%s].[AiToolCall]" % (s, s, s))
+    return 0
+
+
+# Commands that can call a model or the web; each is one telemetry run.
+LIVE_COMMANDS = ("smoke-test", "extract-claims", "judge-claims", "library-currency-sweep", "web-search-test",
+                 "review-items", "evaluate-items")
+
+
+def run_command(args, argv: list[str]) -> int:
+    """Run the command; for a live one, wrap it in a telemetry run. Telemetry never changes the exit code."""
+    live = args.command in LIVE_COMMANDS and not (args.command == "evaluate-items" and args.reviews)
+    if not live:
+        return args.func(args)
+    try:
+        telemetry.configure()
+    except telemetry.TelemetryConfigError as exc:
+        logger.error("%s", exc)
+        print("telemetry is not configured: %s" % exc, file=sys.stderr)
+        return 2
+    telemetry.start_run(args.command, " ".join(argv))
+    code, error = None, None
+    try:
+        code = args.func(args)
+        return code
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        telemetry.end_run(code, error)
+        telemetry.shutdown(float(config.get("Telemetry:ShutdownTimeoutSeconds", 30)))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Patient harm review prototype (synthetic data only).")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -389,6 +443,9 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--reroute", action="store_true", help="with --reviews: rerun code checks and routing "
                                                                  "on the saved claims and judgements (no model call)")
     evaluate.set_defaults(func=cmd_evaluate_items)
+    sub.add_parser("telemetry-setup", help="Create the telemetry tables in SQL Server (idempotent)"
+                   ).set_defaults(func=cmd_telemetry_setup)
+    argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items")
     if args.command == "evaluate-items" and not args.reviews:
@@ -398,7 +455,7 @@ def main(argv: list[str] | None = None) -> int:
 
     configure_logging()
     try:
-        return args.func(args)
+        return run_command(args, argv)
     except item_bank_service.ItemSourceError as exc:
         logger.error("%s", exc)
         return 2

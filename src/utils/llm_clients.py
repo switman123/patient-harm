@@ -19,19 +19,21 @@ top_p, top_k, thinking budgets, forced tool_choice and prefill, so depth is set 
 output_config.effort and stability comes from structured output, not sampling.
 
 Every backend returns a ModelResult, so usage accounting, cost and the refusal/truncation
-policy are applied once here, identically for every provider.
+policy are applied once here, identically for every provider. Every call, completed or failed,
+is also emitted to utils/telemetry.py from here, so no agent has to record its own calls.
 """
 
 import json
 import logging
 import ssl
 import time
+import uuid
 from functools import lru_cache
 
 import anthropic
 import openai
 
-from utils import litellm_client
+from utils import litellm_client, telemetry
 from utils.config_loader import config
 from utils.llm_errors import LLMConfigError, ModelOutputError, ModelRefusal
 from utils.llm_result import STOP_ERROR, STOP_MAX_TOKENS, STOP_OK, STOP_REFUSAL, ModelResult
@@ -230,15 +232,24 @@ def _call_anthropic(client, provider: str, *, model: str, system: str, user: str
 
 
 def _record(tracker: UsageTracker, result: ModelResult, *, agent: str, provider: str, model: str,
-            effort: str | None, latency_ms: float) -> None:
+            effort: str | None, latency_ms: float, interaction: telemetry.Interaction | None = None) -> float:
+    """Record a completed call in `tracker` (and on `interaction`); return its cost."""
     served = result.served_model
+    cost = estimate_cost(served, result.input_tokens, result.output_tokens, requested=model, provider=provider)
+    if interaction is not None:
+        interaction.served_model = served
+        interaction.input_tokens = result.input_tokens
+        interaction.output_tokens = result.output_tokens
+        interaction.latency_ms = latency_ms
+        interaction.cost = cost
+        interaction.stop = result.stop
     tracker.record(CallRecord(
         agent=agent,
         model=served,
         input_tokens=result.input_tokens,
         output_tokens=result.output_tokens,
         latency_ms=latency_ms,
-        cost=estimate_cost(served, result.input_tokens, result.output_tokens, requested=model, provider=provider),
+        cost=cost,
         provider=provider,
         requested_model=model,
         effort=effort or "",
@@ -248,6 +259,7 @@ def _record(tracker: UsageTracker, result: ModelResult, *, agent: str, provider:
                  agent, provider, model, served, result.input_tokens, result.output_tokens, latency_ms)
     if served != model and provider == ANTHROPIC:
         logger.warning("%s request served by fallback model %s (requested %s)", agent, served, model)
+    return cost
 
 
 def _raise_for_stop(result: ModelResult, agent: str) -> None:
@@ -283,18 +295,30 @@ def call_model(client, tracker: UsageTracker, *, agent: str, system: str, user: 
     effort = get_agent_effort(agent)
     max_tokens = get_agent_max_tokens(agent)
 
-    start = time.time()
-    if provider == LITELLM:
-        result = litellm_client.call(client, agent=agent, model=model, system=system, user=user,
+    rec = telemetry.begin(telemetry.KIND_MODEL_CALL, agent=agent, provider=provider, requested_model=model,
+                          effort=effort or "", max_tokens=max_tokens, prompt_sha256=telemetry.sha256(system),
+                          user_sha256=telemetry.sha256(user),
+                          request={"system": system, "user": user, "schema": schema})
+    try:
+        start = time.time()
+        if provider == LITELLM:
+            result = litellm_client.call(client, agent=agent, model=model, system=system, user=user,
+                                         max_tokens=max_tokens, schema=schema)
+        else:
+            result = _call_anthropic(client, provider, model=model, system=system, user=user, effort=effort,
                                      max_tokens=max_tokens, schema=schema)
-    else:
-        result = _call_anthropic(client, provider, model=model, system=system, user=user, effort=effort,
-                                 max_tokens=max_tokens, schema=schema)
-    latency_ms = (time.time() - start) * 1000
+        latency_ms = (time.time() - start) * 1000
+        rec.response = {"text": result.text, "stop": result.stop, "detail": result.detail}
 
-    _record(tracker, result, agent=agent, provider=provider, model=model, effort=effort, latency_ms=latency_ms)
-    _raise_for_stop(result, agent)
-    return _final_output(result, agent, schema)
+        _record(tracker, result, agent=agent, provider=provider, model=model, effort=effort,
+                latency_ms=latency_ms, interaction=rec)
+        _raise_for_stop(result, agent)
+        return _final_output(result, agent, schema)
+    except BaseException as exc:
+        rec.fail(exc)
+        raise
+    finally:
+        telemetry.emit(rec)
 
 
 def get_agent_max_turns(agent: str) -> int:
@@ -319,31 +343,56 @@ def run_tool_loop(client, tracker: UsageTracker, *, agent: str, system: str, use
     model, effort = get_agent_model(agent), get_agent_effort(agent)
     max_tokens, max_turns = get_agent_max_tokens(agent), get_agent_max_turns(agent)
     messages: list = [{"role": "user", "content": user}]
+    loop_id = str(uuid.uuid4())
+    prompt_sha, user_sha = telemetry.sha256(system), telemetry.sha256(user)
 
-    for _ in range(max_turns):
-        kwargs = _anthropic_kwargs(provider, model=model, system=system, messages=messages, effort=effort,
-                                   max_tokens=max_tokens, schema=schema, tools=tools)
-        start = time.time()
-        response = client.beta.messages.create(**kwargs)
-        result = _to_result(response, model)
-        _record(tracker, result, agent=agent, provider=provider, model=model, effort=effort,
-                latency_ms=(time.time() - start) * 1000)
-        _raise_for_stop(result, agent)
+    for turn in range(1, max_turns + 1):
+        # Turn 1 carries the request; later turns' input is the previous turn's tool results,
+        # which that turn's record already holds, so it is not stored twice.
+        rec = telemetry.begin(telemetry.KIND_TOOL_LOOP_TURN, agent=agent, provider=provider, requested_model=model,
+                              effort=effort or "", max_tokens=max_tokens, loop_id=loop_id, turn=turn,
+                              prompt_sha256=prompt_sha, user_sha256=user_sha,
+                              request={"system": system, "user": user, "schema": schema,
+                                       "tools": [t.get("name") for t in tools]} if turn == 1 else None)
+        try:
+            kwargs = _anthropic_kwargs(provider, model=model, system=system, messages=messages, effort=effort,
+                                       max_tokens=max_tokens, schema=schema, tools=tools)
+            start = time.time()
+            response = client.beta.messages.create(**kwargs)
+            result = _to_result(response, model)
+            rec.response = {"stop_reason": response.stop_reason, "content": telemetry.content_blocks(response.content)}
+            _record(tracker, result, agent=agent, provider=provider, model=model, effort=effort,
+                    latency_ms=(time.time() - start) * 1000, interaction=rec)
+            _raise_for_stop(result, agent)
 
-        tool_uses = [b for b in response.content if b.type == "tool_use"]
-        if response.stop_reason == "pause_turn":
+            tool_uses = [b for b in response.content if b.type == "tool_use"]
+            if response.stop_reason == "pause_turn":
+                messages.append({"role": "assistant", "content": response.content})
+                continue
+            if not tool_uses:
+                return _final_output(result, agent, schema)
+
             messages.append({"role": "assistant", "content": response.content})
-            continue
-        if not tool_uses:
-            return _final_output(result, agent, schema)
+            results = []
+            for block in tool_uses:
+                started, t0 = telemetry.utcnow(), time.perf_counter()
+                output = execute(block.name, block.input)
+                rec.add_tool_call(block.id, block.name, block.input, output, started, (time.perf_counter() - t0) * 1000)
+                results.append({"type": "tool_result", "tool_use_id": block.id,
+                                "content": json.dumps(output, ensure_ascii=False),
+                                "is_error": bool(isinstance(output, dict) and output.get("isError"))})
+            messages.append({"role": "user", "content": results})
+        except BaseException as exc:
+            rec.fail(exc)
+            raise
+        finally:
+            telemetry.emit(rec)
 
-        messages.append({"role": "assistant", "content": response.content})
-        results = []
-        for block in tool_uses:
-            output = execute(block.name, block.input)
-            results.append({"type": "tool_result", "tool_use_id": block.id,
-                            "content": json.dumps(output, ensure_ascii=False),
-                            "is_error": bool(isinstance(output, dict) and output.get("isError"))})
-        messages.append({"role": "user", "content": results})
-
-    raise ModelOutputError("%s did not finish within %d turns" % (agent, max_turns))
+    error = ModelOutputError("%s did not finish within %d turns" % (agent, max_turns))
+    rec = telemetry.begin(telemetry.KIND_TOOL_LOOP, agent=agent, provider=provider, requested_model=model,
+                          effort=effort or "", loop_id=loop_id, turn=max_turns, prompt_sha256=prompt_sha,
+                          user_sha256=user_sha)
+    rec.latency_ms = 0.0
+    rec.fail(error)
+    telemetry.emit(rec)
+    raise error

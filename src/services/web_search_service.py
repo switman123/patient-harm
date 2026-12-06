@@ -10,6 +10,8 @@ Why a wrapper rather than calling tavily-python directly:
   - Each page returned is saved (content-addressed by sha256) under
     `WebSearch:SnapshotDirectory`, so a quote taken from it can be re-verified later against
     exactly what the model saw, whatever the live page says by then.
+  - Every search, sent or failed, is emitted to utils/telemetry.py: the query, domains and the
+    pages returned (url, title, sha256; the page text is in the snapshot, not the record).
 
 Web results never decide a finding. The curated library stays the authority; a web page can only
 raise a currency flag that sends the claim to a person (see checks/citation_check.py).
@@ -22,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
+from utils import telemetry
 from utils.config_loader import config
 from utils.llm_errors import LLMConfigError
 
@@ -113,12 +116,29 @@ def load_snapshot(sha256: str) -> str | None:
     return path.read_text(encoding="utf-8").split("\n\n", 1)[1]
 
 
-def search(query: str, domains: list[str] | None = None, start_date: str | None = None) -> list[dict]:
+def search(query: str, domains: list[str] | None = None, start_date: str | None = None,
+           agent: str | None = None) -> list[dict]:
     """Search trusted domains. Returns pages: url, title, text, retrieved, sha256.
 
     `domains` narrows the trusted list (never widens it). Raises on Tavily errors; callers turn
-    them into structured tool errors.
+    them into structured tool errors. `agent` names the caller in telemetry (default: the
+    current telemetry scope's agent, else "web_search").
     """
+    rec = telemetry.begin(telemetry.KIND_WEB_SEARCH, agent=agent or telemetry.current_scope().get("agent", "web_search"),
+                          provider="Tavily", user_sha256=telemetry.sha256(query),
+                          request={"query": query, "domains": domains, "start_date": start_date})
+    try:
+        pages = _search(query, domains, start_date, rec)
+        rec.response = {"results": [{k: p[k] for k in ("url", "title", "published", "sha256")} for p in pages]}
+        return pages
+    except BaseException as exc:
+        rec.fail(exc)
+        raise
+    finally:
+        telemetry.emit(rec)
+
+
+def _search(query: str, domains: list[str] | None, start_date: str | None, rec: telemetry.Interaction) -> list[dict]:
     allowed = trusted_domains()
     if domains is not None:
         allowed = [d for d in (x.lower() for x in domains) if is_trusted("https://%s/" % d, allowed)]
@@ -131,6 +151,7 @@ def search(query: str, domains: list[str] | None = None, start_date: str | None 
                   timeout=float(config.get("WebSearch:TimeoutSeconds", DEFAULT_TIMEOUT_SECONDS)))
     if start_date:
         kwargs["start_date"] = start_date
+    rec.request["domains"] = allowed
     response = get_client().search(**kwargs)
     retrieved = datetime.now(timezone.utc).isoformat(timespec="seconds")
     limit = int(config.get("WebSearch:MaxPageChars", DEFAULT_MAX_PAGE_CHARS))
