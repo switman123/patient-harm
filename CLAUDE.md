@@ -52,5 +52,8 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
 - Human decisions (`services/decision_service.py`, `checks/decision_check.py`): people record
   decisions on stored reviews; the tool never acts on them. Rules (who may decide which route,
   vocabularies) are in rubric.json `human_decisions`. Append-only; corrections supersede.
+- Reviewer web UI (`src/api/`, `python src/main_harm_review_web.py`): shows the stored record and
+  records decisions through `decision_service` only; no JavaScript, no CORS, binds to 127.0.0.1
+  until ABP sign-in. FastAPI stays at 0.141.1 while the Azure exporter pins opentelemetry 1.38.
 - Items come from `services/item_bank_service.py` (`ItemBank:Source`: `json` now, `sqlserver` in step 7).
 - Claude writes the code and explains each step. Stop after each step for review.

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Review queue{% endblock %}
+{% block content %}
+<h1>{% if show_all %}All stored reviews{% else %}Waiting for a person{% endif %}</h1>
+<form class="filters" method="get" action="/">
+  <label>Route
+    <select name="route">
+      <option value="">any</option>
+      {% for name in routes %}<option value="{{ name }}"{% if name == route %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label><input type="checkbox" name="all" value="true"{% if show_all %} checked{% endif %}> include decided</label>
+  <button type="submit">Show</button>
+</form>
+<p class="hint">The latest review of each item version, most urgent route first, then highest risk, then oldest.
+A review leaves this list when a person records a decision on the whole review.</p>
+{% if not rows %}
+<p class="notice">No stored reviews {% if not show_all %}waiting for a decision{% endif %}.</p>
+{% else %}
+<table>
+  <thead><tr><th>Item</th><th>v</th><th>Route</th><th>Risk</th><th>Claims</th><th>Failed steps</th><th>Reviewed</th><th>Decision</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td><a href="/reviews/{{ r.ItemReviewId }}">{{ r.ItemId }}</a></td>
+    <td>{{ r.ItemVersion }}</td>
+    <td><span class="route route-{{ r.Route }}">{{ r.Route }}</span></td>
+    <td class="num">{{ r.Risk | risk }}</td>
+    <td class="num">{{ r.ClaimCount }}</td>
+    <td class="num{% if r.FailedStepCount %} warn{% endif %}">{{ r.FailedStepCount }}</td>
+    <td>{{ r.ReviewedAtUtc | dt }}</td>
+    <td>{% if r.DecisionId %}{{ r.Verdict }} / {{ r.Action }} by {{ r.DecidedBy }}{% else %}&ndash;{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="hint">{{ rows | length }} review(s).</p>
+{% endif %}
+{% endblock %}

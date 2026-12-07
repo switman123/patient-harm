@@ -18,4 +18,9 @@ opentelemetry-api==1.38.0
 opentelemetry-sdk==1.38.0
 opentelemetry-semantic-conventions==0.59b0
 azure-monitor-opentelemetry-exporter==1.0.0b45
+# Reviewer web UI (step 4g). fastapi 0.142+ requires opentelemetry-api>=1.44, which the Azure
+# exporter pin above cannot take; 0.141.1 is the newest that fits. starlette, uvicorn and
+# python-multipart already come with mcp.
+fastapi==0.141.1
+jinja2==3.1.6
 pytest==9.2.0

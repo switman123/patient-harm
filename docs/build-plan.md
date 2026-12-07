@@ -15,6 +15,8 @@
 | 4d | Telemetry: every AI interaction (model call, tool-loop turn, web search, failures included) to Application Insights (metadata only) and SQL Server (full record) | Each interaction is recorded once with run, item and claim, models, tokens, latency, cost and status; no item text reaches App Insights; a telemetry failure never stops a review | Built; live 2026-12-05 to App Insights and SQL Server on DevOps02 (smoke-test, judge-claims ITEM-002) |
 | 4e | Results store: every item review in SQL Server with what it was based on | Each review is stored whole (route, risk, every claim, finding and failed step) with the item text and its hash, and each run with the rubric, prompts and config in force; joins to telemetry by run id; a review is never lost silently | Built; live 2026-12-07 on DevOps02 (review-items ITEM-002) |
 | 4f | Human decisions on stored reviews | A named person records verdict, action and rationale on a review (or one claim or finding); rubric rules decide who may decide; decisions are append-only with the hashes of what was seen; a queue lists reviews still waiting for a person | Built; live 2026-12-07 on DevOps02 (queue, show-review, refused decision) |
+| 4g | Reviewer web UI | A person sees the queue, the item as reviewed, every claim with the judge's evidence and both reviewers, findings, earlier decisions and every AI interaction behind the review, and records a decision through the same rubric checks | Built; live 2026-12-07 on DevOps02 (pages, 27 interactions, refused and forged decisions wrote nothing) |
+| 4h | New Relic | Metadata-only AI-interaction telemetry to New Relic as a third sink beside App Insights and SQL, plus APM for the web UI; no item text | Next |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -163,7 +165,7 @@ Notes
   (exit 2). Live 2026-12-07: `review-items ITEM-002` routed urgent_physician, risk 4; stored with
   9 claims (6 judged, 3 patient details), 13 findings including reviewer_b's two failed calls
   (proxy 504), and it joins to its 27 telemetry interactions; one login timeout was retried.
-  Not yet: a query/report view beyond the CLI (step 4f adds the queue).
+  Read through the CLI (step 4f) and the web UI (step 4g).
 - Step 4f (human decisions): `[ReviewDecision]` in `references/sql/results_tables.sql`,
   `schemas/decision_schema.py`, `checks/decision_check.py`, `services/decision_service.py`, and
   the commands `review-queue` (latest review per item version with no whole-review decision, most
@@ -182,3 +184,25 @@ Notes
   queue; only a whole-review decision does. Database commands retry a dropped login
   (DatabaseConnectAttempts) and report database errors without a traceback. Not yet: identity
   from ABP sign-in rather than a typed name (the OS login is recorded alongside), and a UI.
+- Step 4g (reviewer web UI): `src/api/` (FastAPI, server-rendered Jinja templates, no JavaScript)
+  and `src/main_harm_review_web.py`. Pages: the queue (`/`, filter by route, include decided), a
+  stored review (`/reviews/<id>`: the item as reviewed with the key marked, the item reasons,
+  every claim with evidence status, severity, both reviewers' severities and disagreement, and a
+  collapsible judge trace (explanation, citations, high-risk signals, currency flags, problems,
+  tool calls); every finding with its detail; earlier decisions with superseded ones marked;
+  the run's provenance (command, code commit, library, rubric and review sha256); every AI
+  interaction of that run for that item; the full stored review JSON), and one AI interaction
+  in full (`/interactions/<id>`: what was sent, what came back, every tool call). A newer review
+  of the same item version is pointed out. The decision form posts through the same
+  `decision_service.record_decision` and rubric checks as the CLI; it also carries the review
+  sha256 the page showed, and a decision is refused unless it matches the stored review.
+  `[ReviewDecision]` gains RecordedVia (cli | web), ClientAddress and ClientUserAgent (added by
+  `db-setup` to existing tables). Safety: binds to 127.0.0.1 and refuses other addresses unless
+  Web:AllowRemote; answers only to Web:AllowedHosts (DNS rebinding); per-process CSRF token bound
+  to the review; no CORS (same-origin only); CSP without scripts, no-store, no-referrer, no
+  framing; Jinja autoescaping (item text and model output are data); database failures show a
+  503 page, never a traceback. Page views and refusals are logged with the client address.
+  FastAPI is pinned to 0.141.1 because later versions need a newer opentelemetry-api than the
+  Azure exporter allows. Not yet: ABP sign-in (identity is still the typed name), hosting
+  anywhere but this machine, and a cross-review report (catch rates, reviewer agreement, decision
+  verdicts over time).

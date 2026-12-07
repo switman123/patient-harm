@@ -95,6 +95,14 @@
         "WriteAttempts": 3,
         "UnsavedDirectory": "reports/unsaved_results"
     },
+    // Reviewer web UI (python src/main_harm_review_web.py). Binds to this machine: pages carry item
+    // text and identity is a typed name until ABP sign-in, so AllowRemote stays false until then.
+    "Web": {
+        "Host": "127.0.0.1",
+        "Port": 8765,
+        "AllowedHosts": ["127.0.0.1", "localhost"],
+        "AllowRemote": false
+    },
     // Telemetry: one record per AI interaction (model call, tool-loop turn, web search), failed
     // ones included. Both sinks are off by default. A sink switched on but not configured stops
     // a live command before any model call; a sink failing mid-run never stops a review.

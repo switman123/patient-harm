@@ -10,7 +10,12 @@ patient-harm/
 │   ├── config.json.example    committed template, XXXX placeholders
 │   └── rubric.json            harm rubric and routing (committed; drafts for the content committee)
 ├── src/                       package root: imports are `from utils...`, never `from src...`
-│   ├── main_harm_review_cli.py   entry point; the only place logging is configured
+│   ├── main_harm_review_cli.py   CLI entry point; configures logging for the CLI
+│   ├── main_harm_review_web.py   reviewer web UI entry point (step 4g); logging, localhost bind
+│   ├── api/                   reviewer web UI (FastAPI, server-rendered, no JavaScript):
+│   │                          __init__.py (app, host check, security headers), routes.py (pages),
+│   │                          models.py (decision form), web.py (templates, filters, CSRF token),
+│   │                          templates/*.html, static/app.css
 │   ├── agents/                <domain>_agent.py, one role = one module = one prompt
 │   │                          claim_extraction_agent.py (step 1), claim_judge_agent.py (step 2),
 │   │                          blind_answer_agent.py, harm_reviewer_agent.py (step 4)
@@ -68,6 +73,8 @@ patient-harm/
 ## Layering
 
 - Data contracts live in `schemas/`, external I/O in `services/`, model logic in `agents/`.
+- `api/` only renders what `services/decision_service.py` reads and records decisions through it;
+  it holds no rules (those are `checks/decision_check.py`) and never calls a model.
 - `checks/` is this project's addition to the standard layout: clinical rules that must be code
   (the hard rules forbid a model doing dose math or deciding routes), which are neither I/O nor
   cross-cutting utilities.

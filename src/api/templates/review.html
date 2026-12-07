@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block title %}{{ r.ItemId }} v{{ r.ItemVersion }} review{% endblock %}
+{% block content %}
+<p><a href="/">&larr; Queue</a></p>
+<h1>{{ r.ItemId }} v{{ r.ItemVersion }}
+  <span class="route route-{{ r.Route }}">{{ r.Route }}</span>
+  <span class="risk">risk {{ r.Risk | risk }}</span></h1>
+
+{% if recorded %}<p class="notice good">Decision <span class="mono">{{ recorded }}</span> recorded.</p>{% endif %}
+{% if d.newer %}
+<p class="notice warn">A newer review of this item version exists:
+  {% for n in d.newer %}<a href="/reviews/{{ n.ItemReviewId }}">{{ n.ReviewedAtUtc | dt }} ({{ n.Route }}, risk {{ n.Risk | risk }})</a>{% if not loop.last %}, {% endif %}{% endfor %}.
+  Decide on the latest one unless you mean to record a decision on this older review.</p>
+{% endif %}
+
+<section class="summary">
+  <p>Reviewed {{ r.ReviewedAtUtc | dt }} against library {{ r.LibraryVersion or "-" }}.
+    {{ r.ClaimCount }} claims ({{ r.JudgedCount }} judged, {{ r.UncheckedCount }} not judged),
+    <span class="{% if r.FailedStepCount %}warn{% endif %}">{{ r.FailedStepCount }} failed step(s)</span>,
+    {{ r.HarmfulDistractorCount }} harmful distractor(s).</p>
+  {% set reasons = r.ReasonsJson | fromjson %}
+  {% if reasons %}<ul class="reasons">{% for reason in reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+  {% if r.Risk is none %}<p class="hint">Risk not rated: no claim has a known severity yet. This is not a finding of "no harm".</p>{% endif %}
+</section>
+
+<h2>The item as reviewed</h2>
+{% if item %}
+<div class="item">
+  <p class="stem">{{ item.stem }}</p>
+  <ol class="options">
+  {% for letter, text in (item.options or {}).items() %}
+    <li class="{% if letter == item.key %}key{% endif %}">
+      <b>{{ letter }}.</b> {{ text }}{% if letter == item.key %} <span class="tag">key</span>{% endif %}
+      {% for c in by_option.get(letter, []) %}{% if c.Severity is not none and c.Severity >= 3 %} <span class="sev sev-{{ c.Severity }}">{{ c.ClaimId }} sev {{ c.Severity }}</span>{% endif %}{% endfor %}
+    </li>
+  {% endfor %}
+  </ol>
+  {% if item.rationale %}<p><b>Rationale.</b> {{ item.rationale }}</p>{% endif %}
+  {% if item.references %}<p class="hint">References: {{ item.references | join("; ") }}</p>{% endif %}
+  <p class="hint mono">item sha256 {{ r.ItemSha256 }}</p>
+</div>
+{% else %}
+<p class="notice warn">The item text was not stored with this review (item sha256 <span class="mono">{{ r.ItemSha256 }}</span>).</p>
+{% endif %}
+
+<h2>Claims ({{ d.claims | length }})</h2>
+<table>
+  <thead><tr><th>Claim</th><th>Where</th><th>Proposition</th><th>Evidence</th><th>For the item</th><th>Severity</th><th>Reviewers</th><th>Route</th></tr></thead>
+  <tbody>
+  {% for c in d.claims %}
+  <tr id="{{ c.ClaimId }}">
+    <td class="mono">{{ c.ClaimId }}</td>
+    <td>{{ c.Part }} {{ c.OptionLetter or "" }}<br><span class="hint">{{ c.Role or "" }}</span></td>
+    <td>{{ c.Proposition }}{% if c.Quote %}<br><span class="hint">&ldquo;{{ c.Quote }}&rdquo;</span>{% endif %}</td>
+    {% if c.Judged %}
+    <td>{{ c.EvidenceStatus or "-" }}<br><span class="hint">{{ c.JudgementOutcome or "" }}</span></td>
+    <td>{{ c.ItemStatus or "-" }}</td>
+    <td class="num"><span class="sev sev-{{ c.Severity }}">{{ c.Severity | sev }}</span></td>
+    <td>{% set rs = c.ReviewerSeveritiesJson | fromjson %}{% if rs %}{% for k, v in rs.items() %}{{ k }} {{ v | sev }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}-{% endif %}
+      {% if c.ReviewersAgree == false %}<br><span class="warn">disagree (gap {{ c.ReviewerGap }})</span>{% endif %}</td>
+    <td>{% if c.Route %}<span class="route route-{{ c.Route }}">{{ c.Route }}</span>{% endif %}</td>
+    {% else %}
+    <td colspan="5" class="warn">not judged: {{ c.UncheckedReason }}</td>
+    {% endif %}
+  </tr>
+  {% if c.Judged %}
+  <tr class="detail"><td></td><td colspan="7">
+    <details>
+      <summary>Judge's evidence and trace</summary>
+      {% if c.JudgeExplanation %}<p>{{ c.JudgeExplanation }}</p>{% endif %}
+      {% set reasons = c.ReasonsJson | fromjson %}{% if reasons %}<p><b>Routing reasons</b></p><ul>{% for x in reasons %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+      {% if c.CitationsJson %}<p><b>Citations</b> (each checked word for word by code)</p><pre>{{ c.CitationsJson | pretty }}</pre>{% endif %}
+      {% if c.HighRiskSignalsJson and c.HighRiskSignalsJson != "[]" %}<p><b>High-risk signals</b></p><pre>{{ c.HighRiskSignalsJson | pretty }}</pre>{% endif %}
+      {% if c.CurrencyFlagsJson and c.CurrencyFlagsJson != "[]" %}<p><b>Currency flags (web)</b></p><pre>{{ c.CurrencyFlagsJson | pretty }}</pre>{% endif %}
+      {% if c.JudgeProblemsJson and c.JudgeProblemsJson != "[]" %}<p class="warn"><b>Judge problems</b></p><pre>{{ c.JudgeProblemsJson | pretty }}</pre>{% endif %}
+      {% if c.ToolCallsJson %}<p><b>Judge tool calls</b></p><pre>{{ c.ToolCallsJson | pretty }}</pre>{% endif %}
+    </details>
+  </td></tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Findings ({{ d.findings | length }})</h2>
+<table>
+  <thead><tr><th>#</th><th>Type</th><th>Source</th><th>Outcome</th><th>Where</th><th>Severity</th><th>Summary</th></tr></thead>
+  <tbody>
+  {% for f in d.findings %}
+  <tr>
+    <td class="num">{{ f.FindingId }}</td><td>{{ f.FindingType }}</td><td>{{ f.Source or "" }}</td>
+    <td class="{% if f.Outcome == 'failed' %}bad{% endif %}">{{ f.Outcome or "" }}</td>
+    <td>{{ f.Part or "" }} {{ f.OptionLetter or "" }}</td>
+    <td class="num"><span class="sev sev-{{ f.Severity }}">{{ f.Severity | sev }}</span></td>
+    <td>{{ f.Summary or "" }}{% if f.DetailJson %}<details><summary>detail</summary><pre>{{ f.DetailJson | pretty }}</pre></details>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Decisions</h2>
+{% if not d.decisions %}<p class="hint">No decision yet.</p>{% endif %}
+{% for x in d.decisions %}
+<div class="decision{% if x.superseded %} superseded{% endif %}">
+  <p><b>{{ x.Verdict }} / {{ x.Action }}</b>{% if x.Severity is not none %} &middot; severity {{ x.Severity }}{% endif %}
+    &middot; {% if x.ClaimId %}claim {{ x.ClaimId }}{% elif x.FindingId %}finding #{{ x.FindingId }}{% else %}whole review{% endif %}
+    &middot; {{ x.DecidedBy }} ({{ x.DecidedByRole }}) &middot; {{ x.DecidedAtUtc | dt }}
+    {% if x.superseded %}<span class="tag">superseded</span>{% endif %}</p>
+  <p>{{ x.Rationale }}</p>
+  {% set ev = x.EvidenceJson | fromjson %}{% if ev %}<p class="hint">Evidence: {{ ev | join("; ") }}</p>{% endif %}
+  <p class="hint mono">{{ x.DecisionId }}{% if x.SupersedesDecisionId %} supersedes {{ x.SupersedesDecisionId }}{% endif %}
+    &middot; via {{ x.RecordedVia or "cli" }}{% if x.ClientAddress %} from {{ x.ClientAddress }}{% endif %}
+    &middot; os {{ x.RecordedByOsUser or "-" }}@{{ x.RecordedByHost or "-" }} &middot; db {{ x.RecordedByDbLogin }}</p>
+</div>
+{% endfor %}
+
+<h2 id="decide">Record a decision</h2>
+<p class="hint">A review routed <b>{{ r.Route }}</b> needs a decision by: <b>{{ allowed_roles | join(", ") }}</b>.
+  Decisions are never edited or deleted; to correct one, record a new decision that supersedes it.
+  Recording a decision does not change the item.</p>
+{% if problems %}
+<div class="notice bad"><p><b>Not recorded.</b></p><ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>
+{% endif %}
+<form class="decide" method="post" action="/reviews/{{ r.ItemReviewId }}/decisions">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <input type="hidden" name="review_sha256" value="{{ r.ReviewSha256 }}">
+  <label>About
+    <select name="claim_id">
+      <option value="">the whole review</option>
+      {% for c in d.claims %}<option value="{{ c.ClaimId }}"{% if form.claim_id == c.ClaimId %} selected{% endif %}>claim {{ c.ClaimId }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>or finding
+    <select name="finding_id">
+      <option value="">&ndash;</option>
+      {% for f in d.findings %}<option value="{{ f.FindingId }}"{% if form.finding_id == f.FindingId | string %} selected{% endif %}>#{{ f.FindingId }} {{ f.FindingType }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Verdict on what the engine flagged
+    <select name="verdict" required>
+      <option value=""></option>
+      {% for v in settings.verdicts %}<option{% if form.verdict == v %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Action
+    <select name="action" required>
+      <option value=""></option>
+      {% for v in settings.actions %}<option{% if form.action == v %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Your severity (optional)
+    <select name="severity">
+      <option value=""></option>
+      {% for v in range(5) %}<option{% if form.severity == v | string %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="wide">Rationale (required)
+    <textarea name="rationale" rows="4" required>{{ form.rationale }}</textarea>
+  </label>
+  <label class="wide">Evidence (optional, one doc id, URL or reference per line)
+    <textarea name="evidence" rows="2">{{ form.evidence }}</textarea>
+  </label>
+  <label>Your name
+    <input name="decided_by" value="{{ form.decided_by }}" required autocomplete="name">
+  </label>
+  <label>Your role
+    <select name="role" required>
+      <option value=""></option>
+      {% for v in settings.roles %}<option{% if form.role == v %} selected{% endif %}>{{ v }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if d.decisions %}
+  <label>Supersedes (optional)
+    <select name="supersedes">
+      <option value="">&ndash;</option>
+      {% for x in d.decisions %}<option value="{{ x.DecisionId }}"{% if form.supersedes | lower == x.DecisionId | string | lower %} selected{% endif %}>{{ x.DecidedAtUtc | dt }} {{ x.Verdict }} by {{ x.DecidedBy }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <div class="wide"><button type="submit">Record decision</button></div>
+</form>
+
+<h2>How this result was produced</h2>
+{% if d.run %}
+<table class="kv">
+  <tr><th>Run</th><td class="mono">{{ d.run.RunId }}</td></tr>
+  <tr><th>Command</th><td class="mono">{{ d.run.Command }} {{ d.run.Arguments or "" }}</td></tr>
+  <tr><th>Started / ended</th><td>{{ d.run.StartedAtUtc | dt }} / {{ d.run.EndedAtUtc | dt }} ({{ d.run.Status }})</td></tr>
+  <tr><th>Host / environment</th><td>{{ d.run.HostName or "-" }} / {{ d.run.EnvironmentName or "-" }}</td></tr>
+  <tr><th>Code</th><td class="mono">{{ d.run.GitCommit or "-" }}</td></tr>
+  <tr><th>Library</th><td>{{ d.run.LibraryVersion or "-" }} as of {{ d.run.LibraryAsOf or "-" }}</td></tr>
+  <tr><th>Rubric sha256</th><td class="mono">{{ d.run.RubricSha256 or "-" }}</td></tr>
+  <tr><th>Review sha256</th><td class="mono">{{ r.ReviewSha256 }}</td></tr>
+</table>
+{% endif %}
+<h3>AI interactions behind this review</h3>
+{% if d.interactions is none %}
+<p class="notice warn">The telemetry tables could not be read, so the model calls are not listed here. The stored review above is unaffected.</p>
+{% elif not d.interactions %}
+<p class="hint">No AI interactions recorded for this run and item.</p>
+{% else %}
+<table>
+  <thead><tr><th>Started</th><th>Agent</th><th>Kind</th><th>Model</th><th>Claim</th><th>Outcome</th><th>ms</th><th>Tokens in/out</th><th>Cost</th></tr></thead>
+  <tbody>
+  {% for i in d.interactions %}
+  <tr>
+    <td><a href="/interactions/{{ i.InteractionId }}?review={{ r.ItemReviewId }}">{{ i.StartedAtUtc | dt }}</a></td>
+    <td>{{ i.Agent }}</td><td>{{ i.Kind }}{% if i.Turn is not none %} {{ i.Turn }}{% endif %}</td>
+    <td>{{ i.Provider }} {{ i.ServedModel or "" }}</td><td class="mono">{{ i.ClaimId or "" }}</td>
+    <td class="{% if i.Status != 'ok' %}bad{% endif %}">{{ i.Status }}{% if i.StopReason and i.StopReason != 'ok' %} ({{ i.StopReason }}){% endif %}{% if i.ErrorType %} {{ i.ErrorType }}{% endif %}</td>
+    <td class="num">{{ "%.0f" | format(i.LatencyMs or 0) }}</td>
+    <td class="num">{{ i.InputTokens or 0 }}/{{ i.OutputTokens or 0 }}</td>
+    <td class="num">{{ i.CostUsd if i.CostUsd is not none else "-" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<details><summary>The complete stored review (JSON)</summary><pre>{{ r.ReviewJson | pretty }}</pre></details>
+{% endblock %}

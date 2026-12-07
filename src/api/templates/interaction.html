@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}AI interaction {{ x.InteractionId }}{% endblock %}
+{% block content %}
+{% if review %}<p><a href="/reviews/{{ review }}">&larr; Back to the review</a></p>{% endif %}
+<h1>AI interaction: {{ x.Agent }} ({{ x.Kind }})</h1>
+<table class="kv">
+  <tr><th>Interaction</th><td class="mono">{{ x.InteractionId }}</td></tr>
+  <tr><th>Run</th><td class="mono">{{ x.RunId }}</td></tr>
+  <tr><th>Item / claim</th><td>{{ x.ItemId or "-" }} v{{ x.ItemVersion or "-" }} {{ x.ClaimId or "" }}</td></tr>
+  <tr><th>Provider / model</th><td>{{ x.Provider }} &middot; requested {{ x.RequestedModel or "-" }} &middot; served {{ x.ServedModel or "-" }}</td></tr>
+  <tr><th>Effort / max tokens</th><td>{{ x.Effort or "-" }} / {{ x.MaxTokens or "-" }}</td></tr>
+  <tr><th>Started</th><td>{{ x.StartedAtUtc | dt }} &middot; {{ "%.0f" | format(x.LatencyMs or 0) }} ms</td></tr>
+  <tr><th>Tokens / cost</th><td>{{ x.InputTokens or 0 }} in, {{ x.OutputTokens or 0 }} out &middot; ${{ x.CostUsd or 0 }}</td></tr>
+  <tr><th>Outcome</th><td><span class="{% if x.Status != 'ok' %}bad{% endif %}">{{ x.Status }}</span> &middot; stop reason {{ x.StopReason or "-" }}{% if x.ErrorType %} &middot; {{ x.ErrorType }}: {{ x.ErrorMessage }}{% endif %}</td></tr>
+</table>
+<h2>What was sent</h2>
+<pre>{{ x.RequestJson | pretty if x.RequestJson else "not stored" }}</pre>
+<h2>What came back</h2>
+<pre>{{ x.ResponseJson | pretty if x.ResponseJson else "not stored" }}</pre>
+<h2>Tool calls ({{ d.tool_calls | length }})</h2>
+{% for t in d.tool_calls %}
+<details{% if t.IsError %} open{% endif %}>
+  <summary>#{{ t.Sequence }} {{ t.ToolName }}{% if t.IsError %} <span class="bad">error</span>{% endif %} &middot; {{ "%.0f" | format(t.LatencyMs or 0) }} ms</summary>
+  <h3>Input</h3><pre>{{ t.InputJson | pretty }}</pre>
+  <h3>Output</h3><pre>{{ t.OutputJson | pretty }}</pre>
+</details>
+{% else %}
+<p class="hint">None.</p>
+{% endfor %}
+{% endblock %}

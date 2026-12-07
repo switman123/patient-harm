@@ -182,3 +182,32 @@ def test_a_dropped_login_is_retried_but_bad_settings_are_not(monkeypatch):
     with pytest.raises(sqlserver_service.DatabaseConfigError):
         sqlserver_service.connect_with_retry("x", attempts=3, backoff=0)
     assert len(calls) == 1
+
+
+def test_where_a_decision_was_recorded_from_is_kept(ph):
+    conn = FakeConn()
+    decision_service.record_decision(decision(), conn=conn, via="web", client_address="127.0.0.1",
+                                     client_agent="Edge", seen_review_sha256="R" * 64)
+    [(sql, (params,))] = inserts(conn)
+    cols = [c.strip() for c in sql.split("(", 1)[1].split(")", 1)[0].split(",")]
+    row = dict(zip(cols, params))
+    assert len(cols) == len(params) == 26
+    assert (row["RecordedVia"], row["ClientAddress"], row["ClientUserAgent"]) == ("web", "127.0.0.1", "Edge")
+    conn = FakeConn()
+    decision_service.record_decision(decision(), conn=conn)
+    [(sql, (params,))] = inserts(conn)
+    assert dict(zip(cols, params))["RecordedVia"] == "cli"
+
+
+def test_a_decision_on_a_review_other_than_the_one_shown_is_refused(ph):
+    conn = FakeConn()
+    with pytest.raises(decision_service.DecisionRejected) as err:
+        decision_service.record_decision(decision(), conn=conn, via="web", seen_review_sha256="x" * 64)
+    assert "reload" in err.value.problems[0] and not inserts(conn)
+
+
+def test_existing_decision_tables_get_the_new_columns():
+    batches = sqlserver_service.ddl_batches(results_store_service.DDL_FILE, "PH")
+    for column in ("RecordedVia", "ClientAddress", "ClientUserAgent"):
+        assert any("COL_LENGTH(N'[PH].[ReviewDecision]', N'%s') IS NULL" % column in b and "ALTER TABLE" in b
+                   for b in batches)

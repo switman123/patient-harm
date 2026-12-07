@@ -169,8 +169,22 @@ CREATE TABLE [PatientHarm].[ReviewDecision] (
     RecordedByHost       NVARCHAR(256)    NULL,
     RecordedByDbLogin    NVARCHAR(256)    NOT NULL CONSTRAINT DF_ReviewDecision_DbLogin DEFAULT SUSER_SNAME(),
     GitCommit            NVARCHAR(40)     NULL,
+    RecordedVia          NVARCHAR(20)     NULL,      -- cli | web
+    ClientAddress        NVARCHAR(64)     NULL,      -- web: the browser's address as the server saw it
+    ClientUserAgent      NVARCHAR(400)    NULL,      -- web: the browser
     CreatedAtUtc         DATETIME2(3)     NOT NULL CONSTRAINT DF_ReviewDecision_Created DEFAULT SYSUTCDATETIME()
 );
+GO
+
+-- Added with the web UI (step 4g); tables created before it get the columns here.
+IF COL_LENGTH(N'[PatientHarm].[ReviewDecision]', N'RecordedVia') IS NULL
+    ALTER TABLE [PatientHarm].[ReviewDecision] ADD RecordedVia NVARCHAR(20) NULL;
+GO
+IF COL_LENGTH(N'[PatientHarm].[ReviewDecision]', N'ClientAddress') IS NULL
+    ALTER TABLE [PatientHarm].[ReviewDecision] ADD ClientAddress NVARCHAR(64) NULL;
+GO
+IF COL_LENGTH(N'[PatientHarm].[ReviewDecision]', N'ClientUserAgent') IS NULL
+    ALTER TABLE [PatientHarm].[ReviewDecision] ADD ClientUserAgent NVARCHAR(400) NULL;
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ReviewDecision_Review' AND object_id = OBJECT_ID(N'[PatientHarm].[ReviewDecision]'))
