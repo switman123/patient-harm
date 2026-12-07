@@ -107,10 +107,36 @@ def ddl_batches(path: Path, schema_name: str) -> list[str]:
     return [b.strip() for b in re.split(r"^\s*GO\s*$", text, flags=re.M | re.I) if b.strip()]
 
 
+_CREATE_TABLE = re.compile(r"CREATE\s+TABLE\s+\[PatientHarm\]\.\[([A-Za-z0-9_]+)\]", re.I)
+
+
+class SchemaNotOurs(DatabaseConfigError):
+    """The target schema holds tables this project did not create (a shared database)."""
+
+
+def owned_tables(ddl_dir: Path) -> set[str]:
+    """Every table any of this project's DDL scripts creates."""
+    return {m for p in ddl_dir.glob("*.sql") for m in _CREATE_TABLE.findall(p.read_text(encoding="utf-8"))}
+
+
+def check_schema_is_ours(cur, schema_name: str, owned: set[str]) -> None:
+    """Refuse to set up in a schema that already holds other tables (dbo, or another team's
+    schema): this project's rows must never mix with other applications' data in the shared
+    database, and its tables must never land beside theirs."""
+    cur.execute("SELECT t.name FROM sys.tables t WHERE t.schema_id = SCHEMA_ID(?)", schema_name)
+    foreign = sorted(r[0] for r in cur.fetchall() if r[0] not in owned)
+    if foreign:
+        raise SchemaNotOurs(
+            "schema [%s] already holds %d table(s) this project did not create (e.g. %s); its tables "
+            "must live in a schema of their own. Set Telemetry:SqlServer:Schema / ResultsStore:Schema "
+            "to an unused name." % (schema_name, len(foreign), ", ".join(foreign[:5])))
+
+
 def run_ddl(path: Path, schema_name: str, app: str = "patient-harm setup") -> None:
     """Run an idempotent DDL script. Needs CREATE SCHEMA / CREATE TABLE permission."""
     with connect(app) as conn:
         cur = conn.cursor()
+        check_schema_is_ours(cur, schema_name, owned_tables(path.parent))
         for batch in ddl_batches(path, schema_name):
             cur.execute(batch)
         conn.commit()
