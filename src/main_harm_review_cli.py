@@ -363,6 +363,110 @@ def _on_review(args):
     return store.save_review if store is not None else None
 
 
+def _db_errors():
+    """Errors a database command reports as FAIL (exit 1) instead of a traceback."""
+    import pyodbc
+
+    from services import decision_service, results_store_service
+
+    return (results_store_service.ResultsStoreConfigError, decision_service.ReviewNotFound, pyodbc.Error)
+
+
+def cmd_review_queue(args) -> int:
+    """OFFLINE (database only): stored reviews still waiting for a person, most urgent first."""
+    from services import decision_service
+
+    try:
+        rows = decision_service.queue(include_decided=args.all, route=args.route)
+    except _db_errors() as exc:
+        print("FAIL  %s" % exc)
+        return 1
+    if not rows:
+        print("no stored reviews %s" % ("" if args.all else "waiting for a decision"))
+        return 0
+    print("%-36s %-9s %-3s %-25s %-4s %-6s %-16s %s" % ("review id", "item", "v", "route", "risk", "failed",
+                                                        "reviewed (UTC)", "decision"))
+    for r in rows:
+        decided = ("%s / %s by %s" % (r["Verdict"], r["Action"], r["DecidedBy"])) if r["DecisionId"] else "-"
+        print("%-36s %-9s %-3s %-25s %-4s %-6s %-16s %s" % (
+            r["ItemReviewId"], r["ItemId"], r["ItemVersion"], r["Route"], "-" if r["Risk"] is None else r["Risk"],
+            r["FailedStepCount"], r["ReviewedAtUtc"].strftime("%Y-%m-%d %H:%M"), decided))
+    print("\n%d review(s)" % len(rows))
+    return 0
+
+
+def cmd_show_review(args) -> int:
+    """OFFLINE (database only): one stored review with the claim and finding ids a decision can name."""
+    import json
+
+    from services import decision_service
+
+    try:
+        d = decision_service.review_detail(args.review_id)
+    except _db_errors() as exc:
+        print("FAIL  %s" % exc)
+        return 1
+    r = d["review"]
+    print("%s v%d  route=%s  risk=%s  reviewed %s UTC  run %s" % (
+        r["ItemId"], r["ItemVersion"], r["Route"], "not rated" if r["Risk"] is None else r["Risk"],
+        r["ReviewedAtUtc"].strftime("%Y-%m-%d %H:%M"), r["RunId"]))
+    print("claims %d (judged %d, not judged %d), failed steps %d, harmful distractors %d, library %s" % (
+        r["ClaimCount"], r["JudgedCount"], r["UncheckedCount"], r["FailedStepCount"], r["HarmfulDistractorCount"],
+        r["LibraryVersion"]))
+    for reason in json.loads(r["ReasonsJson"] or "[]"):
+        print("  item: %s" % reason)
+    print("\nclaims:")
+    for c in d["claims"]:
+        where = "%s %s" % (c["Part"], c["OptionLetter"]) if c["OptionLetter"] else c["Part"]
+        if c["Judged"]:
+            print("  %-22s %-13s %-18s %-13s sev=%s" % (c["ClaimId"], where, c["Route"], c["ItemStatus"] or "-",
+                                                        "-" if c["Severity"] is None else c["Severity"]))
+        else:
+            print("  %-22s %-13s not judged: %s" % (c["ClaimId"], where, c["UncheckedReason"]))
+    print("\nfindings:")
+    for f in d["findings"]:
+        print("  #%-6s %-18s %-26s %-6s sev=%-2s %s" % (f["FindingId"], f["FindingType"], (f["Source"] or "")[:26],
+                                                         f["Outcome"] or "", "-" if f["Severity"] is None
+                                                         else f["Severity"], (f["Summary"] or "")[:120]))
+    print("\ndecisions:" if d["decisions"] else "\nno decision yet")
+    for x in d["decisions"]:
+        scope = "claim %s" % x["ClaimId"] if x["ClaimId"] else ("finding #%s" % x["FindingId"] if x["FindingId"]
+                                                                 else "whole review")
+        print("  %s %s: %s / %s by %s (%s) on %s%s\n    %s" % (
+            x["DecisionId"], scope, x["Verdict"], x["Action"], x["DecidedBy"], x["DecidedByRole"],
+            x["DecidedAtUtc"].strftime("%Y-%m-%d %H:%M"),
+            " (supersedes %s)" % x["SupersedesDecisionId"] if x["SupersedesDecisionId"] else "", x["Rationale"]))
+    return 0
+
+
+def cmd_record_decision(args) -> int:
+    """OFFLINE (database only): record a person's decision on a stored review. Never edits content."""
+    from pydantic import ValidationError
+
+    from schemas.decision_schema import HumanDecision
+    from services import decision_service
+
+    try:
+        decision = HumanDecision(item_review_id=args.review_id, claim_id=args.claim, finding_id=args.finding,
+                                 verdict=args.verdict, action=args.action, severity=args.severity,
+                                 rationale=args.rationale, evidence=args.evidence or [], decided_by=args.by,
+                                 role=args.role, supersedes=args.supersedes)
+        decision_id = decision_service.record_decision(decision)
+    except ValidationError as exc:
+        print("NOT RECORDED  %s" % "; ".join("%s: %s" % (".".join(map(str, e["loc"])), e["msg"]) for e in exc.errors()))
+        return 1
+    except decision_service.DecisionRejected as exc:
+        print("NOT RECORDED")
+        for problem in exc.problems:
+            print("  - %s" % problem)
+        return 1
+    except _db_errors() as exc:
+        print("FAIL  %s" % exc)
+        return 1
+    print("decision %s recorded" % decision_id)
+    return 0
+
+
 def cmd_db_setup(_args) -> int:
     """Create the telemetry and results tables in SQL Server (idempotent; needs CREATE permission)."""
     from services import results_store_service
@@ -375,8 +479,8 @@ def cmd_db_setup(_args) -> int:
         print("FAIL  %s: %s" % (type(exc).__name__, exc))
         return 1
     s = results_store_service.schema()
-    print("results tables ready: [%s].[ReviewRun], [%s].[ItemReview], [%s].[ReviewClaim], [%s].[ItemFinding]"
-          % (s, s, s, s))
+    print("results tables ready: %s" % ", ".join("[%s].[%s]" % (s, t) for t in (
+        "ReviewRun", "ItemReview", "ReviewClaim", "ItemFinding", "ReviewDecision")))
     return code
 
 
@@ -512,6 +616,28 @@ def main(argv: list[str] | None = None) -> int:
                    ).set_defaults(func=cmd_telemetry_setup)
     sub.add_parser("db-setup", help="Create the telemetry and results tables in SQL Server (idempotent)"
                    ).set_defaults(func=cmd_db_setup)
+    rq = sub.add_parser("review-queue", help="DATABASE: stored reviews waiting for a person, most urgent first")
+    rq.add_argument("--all", action="store_true", help="also reviews that already have a decision")
+    rq.add_argument("--route", help="only this route, e.g. urgent_physician")
+    rq.set_defaults(func=cmd_review_queue)
+    show = sub.add_parser("show-review", help="DATABASE: one stored review, with claim and finding ids")
+    show.add_argument("review_id", metavar="ITEM_REVIEW_ID")
+    show.set_defaults(func=cmd_show_review)
+    dec = sub.add_parser("record-decision", help="DATABASE: record a person's decision on a stored review "
+                                                 "(never edits content)")
+    dec.add_argument("review_id", metavar="ITEM_REVIEW_ID")
+    dec.add_argument("--verdict", required=True, help="agree | partly_agree | disagree | unable_to_decide (rubric)")
+    dec.add_argument("--action", required=True,
+                     help="revise_item | retire_item | keep_item | escalate | more_information | none (rubric)")
+    dec.add_argument("--rationale", required=True, help="why; required")
+    dec.add_argument("--by", required=True, help="the person deciding (name or ABP account)")
+    dec.add_argument("--role", required=True, help="physician | sme | content_specialist | other (rubric)")
+    dec.add_argument("--severity", type=int, help="the person's own severity, 0-4")
+    dec.add_argument("--evidence", action="append", help="a doc id, URL or reference relied on (repeatable)")
+    dec.add_argument("--claim", help="narrow the decision to one claim id of the review")
+    dec.add_argument("--finding", type=int, help="narrow the decision to one finding id of the review")
+    dec.add_argument("--supersedes", metavar="DECISION_ID", help="the earlier decision this one corrects")
+    dec.set_defaults(func=cmd_record_decision)
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items")

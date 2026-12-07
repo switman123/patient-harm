@@ -12,6 +12,7 @@ model call.
 
 import logging
 import re
+import time
 from pathlib import Path
 
 from utils.config_loader import config
@@ -82,6 +83,22 @@ def connect(app: str = "patient-harm"):
     import pyodbc
 
     return pyodbc.connect(connection_string(app), timeout=int(config.get("DatabaseTimeoutSeconds", 15)))
+
+
+def connect_with_retry(app: str = "patient-harm", attempts: int | None = None, backoff: float = 2.0):
+    """connect(), retried: the dev server drops the odd login (DatabaseConnectAttempts, default 3).
+    Settings errors are not retried; the last connection error is raised."""
+    attempts = max(1, int(attempts or config.get("DatabaseConnectAttempts", 3)))
+    for attempt in range(1, attempts + 1):
+        try:
+            return connect(app)
+        except DatabaseConfigError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - pyodbc.Error and friends; re-raised on the last attempt
+            if attempt == attempts:
+                raise
+            logger.warning("database connection failed (attempt %d): %s; retrying", attempt, type(exc).__name__)
+            time.sleep(backoff * attempt)
 
 
 def ddl_batches(path: Path, schema_name: str) -> list[str]:

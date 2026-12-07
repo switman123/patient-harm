@@ -9,6 +9,7 @@
 --                 and the complete ItemReview JSON.
 --   ReviewClaim   one per claim: judged (status, citations, tool trace, reviewer ratings, route
 --                 and the reasons) or not judged (and why).
+--   ReviewDecision what a person decided about a review (append-only; see the table below).
 --   ItemFinding   everything else found on the item: code dose / age / reference findings,
 --                 reviewer omissions, blind answers, reviewer reports, harmful distractors,
 --                 rejected claims and extraction problems. Failed steps are rows too.
@@ -133,4 +134,48 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ItemFinding_Review' AND object_id = OBJECT_ID(N'[PatientHarm].[ItemFinding]'))
     CREATE INDEX IX_ItemFinding_Review ON [PatientHarm].[ItemFinding] (ItemReviewId, FindingType);
+GO
+
+-- ReviewDecision: what a person decided about a stored review (step 4f). Append-only: a correction
+-- is a new row whose SupersedesDecisionId names the one it corrects, and the latest stands. The
+-- review's and item's hashes are copied in, so the record shows exactly which version the person
+-- saw. RecordedBy* are captured by the app and the database, not typed by the person.
+IF OBJECT_ID(N'[PatientHarm].[ReviewDecision]', N'U') IS NULL
+CREATE TABLE [PatientHarm].[ReviewDecision] (
+    DecisionId           UNIQUEIDENTIFIER NOT NULL CONSTRAINT PK_ReviewDecision PRIMARY KEY,
+    ItemReviewId         UNIQUEIDENTIFIER NOT NULL CONSTRAINT FK_ReviewDecision_ItemReview
+                             REFERENCES [PatientHarm].[ItemReview] (ItemReviewId),
+    ItemId               NVARCHAR(50)     NOT NULL,
+    ItemVersion          INT              NOT NULL,
+    ClaimId              NVARCHAR(100)    NULL,      -- NULL: about the whole review
+    FindingId            BIGINT           NULL CONSTRAINT FK_ReviewDecision_ItemFinding
+                             REFERENCES [PatientHarm].[ItemFinding] (FindingId),
+    Verdict              NVARCHAR(30)     NOT NULL,  -- agree | partly_agree | disagree | unable_to_decide
+    Action               NVARCHAR(30)     NOT NULL,  -- revise_item | retire_item | keep_item | escalate | more_information | none
+    Severity             INT              NULL,      -- the person's own severity (0-4)
+    Rationale            NVARCHAR(MAX)    NOT NULL,
+    EvidenceJson         NVARCHAR(MAX)    NULL,
+    DecidedBy            NVARCHAR(200)    NOT NULL,
+    DecidedByRole        NVARCHAR(30)     NOT NULL,  -- physician | sme | content_specialist | other
+    EngineRoute          NVARCHAR(40)     NOT NULL,  -- the review's route when decided
+    EngineRisk           INT              NULL,
+    ReviewSha256         CHAR(64)         NOT NULL,  -- the review the person saw
+    ItemSha256           CHAR(64)         NOT NULL,
+    SupersedesDecisionId UNIQUEIDENTIFIER NULL CONSTRAINT FK_ReviewDecision_Supersedes
+                             REFERENCES [PatientHarm].[ReviewDecision] (DecisionId),
+    RubricSha256         CHAR(64)         NULL,      -- the decision rules in force
+    DecidedAtUtc         DATETIME2(3)     NOT NULL,
+    RecordedByOsUser     NVARCHAR(200)    NULL,
+    RecordedByHost       NVARCHAR(256)    NULL,
+    RecordedByDbLogin    NVARCHAR(256)    NOT NULL CONSTRAINT DF_ReviewDecision_DbLogin DEFAULT SUSER_SNAME(),
+    GitCommit            NVARCHAR(40)     NULL,
+    CreatedAtUtc         DATETIME2(3)     NOT NULL CONSTRAINT DF_ReviewDecision_Created DEFAULT SYSUTCDATETIME()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ReviewDecision_Review' AND object_id = OBJECT_ID(N'[PatientHarm].[ReviewDecision]'))
+    CREATE INDEX IX_ReviewDecision_Review ON [PatientHarm].[ReviewDecision] (ItemReviewId, DecidedAtUtc);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ReviewDecision_Item' AND object_id = OBJECT_ID(N'[PatientHarm].[ReviewDecision]'))
+    CREATE INDEX IX_ReviewDecision_Item ON [PatientHarm].[ReviewDecision] (ItemId, ItemVersion, DecidedAtUtc);
 GO

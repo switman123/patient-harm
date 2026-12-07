@@ -14,6 +14,7 @@
 | 4c | Harmful distractors: harm if chosen from code dose and age checks and both reviewers | Every distractor is rated; harmful ones are listed on the item with sources; a severe one keeps the item out of logged_with_sampled_audit; item risk unchanged | Built; live on ITEM-001 and ITEM-008 (reviewer_b proxy down) |
 | 4d | Telemetry: every AI interaction (model call, tool-loop turn, web search, failures included) to Application Insights (metadata only) and SQL Server (full record) | Each interaction is recorded once with run, item and claim, models, tokens, latency, cost and status; no item text reaches App Insights; a telemetry failure never stops a review | Built; live 2026-12-05 to App Insights and SQL Server on DevOps02 (smoke-test, judge-claims ITEM-002) |
 | 4e | Results store: every item review in SQL Server with what it was based on | Each review is stored whole (route, risk, every claim, finding and failed step) with the item text and its hash, and each run with the rubric, prompts and config in force; joins to telemetry by run id; a review is never lost silently | Built; live 2026-12-07 on DevOps02 (review-items ITEM-002) |
+| 4f | Human decisions on stored reviews | A named person records verdict, action and rationale on a review (or one claim or finding); rubric rules decide who may decide; decisions are append-only with the hashes of what was seen; a queue lists reviews still waiting for a person | Built; live 2026-12-07 on DevOps02 (queue, show-review, refused decision) |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -162,4 +163,22 @@ Notes
   (exit 2). Live 2026-12-07: `review-items ITEM-002` routed urgent_physician, risk 4; stored with
   9 claims (6 judged, 3 patient details), 13 findings including reviewer_b's two failed calls
   (proxy 504), and it joins to its 27 telemetry interactions; one login timeout was retried.
-  Not yet: human decisions on a review (who looked, what they decided) and a query/report view.
+  Not yet: a query/report view beyond the CLI (step 4f adds the queue).
+- Step 4f (human decisions): `[ReviewDecision]` in `references/sql/results_tables.sql`,
+  `schemas/decision_schema.py`, `checks/decision_check.py`, `services/decision_service.py`, and
+  the commands `review-queue` (latest review per item version with no whole-review decision, most
+  urgent first, then highest risk, then oldest), `show-review` (the review with its claim and
+  finding ids) and `record-decision`. A decision names one stored review, optionally one claim or
+  one finding; it records verdict (does the person agree with the engine: calibration data),
+  action (what should happen to the item, done outside this tool), the person's own severity,
+  a required rationale, evidence, name and role. Rules are a committee draft in rubric.json
+  (`human_decisions`): vocabularies, `route_roles` (an urgent review needs a physician; a route
+  the rubric does not list needs the most senior role), and unable_to_decide may only escalate
+  or ask for more information. A refused decision lists every problem and writes nothing.
+  Append-only: a correction supersedes an earlier decision on the same review. Each row copies
+  the review's route, risk and sha256 and the item's sha256 (what the person saw), the rubric
+  sha256 (the rules in force), and who recorded it as the OS (login, host) and the database
+  (SUSER_SNAME()) see it. Claim- or finding-level decisions do not take a review out of the
+  queue; only a whole-review decision does. Database commands retry a dropped login
+  (DatabaseConnectAttempts) and report database errors without a traceback. Not yet: identity
+  from ABP sign-in rather than a typed name (the OS login is recorded alongside), and a UI.

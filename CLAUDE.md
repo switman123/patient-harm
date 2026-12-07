@@ -49,5 +49,8 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
   as possible: each AI decision must be reconstructable and defensible. A review that cannot be
   stored is kept as a file and the command exits non-zero; an unwritable store stops a review
   command before any model call. Only `services/sqlserver_service.py` opens SQL Server connections.
+- Human decisions (`services/decision_service.py`, `checks/decision_check.py`): people record
+  decisions on stored reviews; the tool never acts on them. Rules (who may decide which route,
+  vocabularies) are in rubric.json `human_decisions`. Append-only; corrections supersede.
 - Items come from `services/item_bank_service.py` (`ItemBank:Source`: `json` now, `sqlserver` in step 7).
 - Claude writes the code and explains each step. Stop after each step for review.

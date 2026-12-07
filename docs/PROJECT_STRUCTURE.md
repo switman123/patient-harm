@@ -23,7 +23,8 @@ patient-harm/
 │   │                          citation_check.py (step 2), dose_check.py, reference_check.py,
 │   │                          routing.py (step 3), restriction_check.py, item_text.py (step 3b),
 │   │                          reviewer_validation.py (step 4), query_guard.py (what may leave in a
-│   │                          web query), distractor_harm.py (wrong options harmful if chosen)
+│   │                          web query), distractor_harm.py (wrong options harmful if chosen),
+│   │                          decision_check.py (step 4f: who may decide, decision vocabularies)
 │   ├── evaluation/            item_scoring.py (step 3c): scores a run against planted ground truth;
 │   │                          the only code that reads expected_findings.json
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
@@ -31,13 +32,14 @@ patient-harm/
 │   │                          web_tools.py (search_web, judge only, when WebSearch:Enabled)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)
-│   ├── schemas/               Pydantic contracts: item, claim, judgement, review, reviewer, library, comment, evaluation
+│   ├── schemas/               Pydantic contracts: item, claim, judgement, review, reviewer, library, comment, evaluation, decision
 │   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later),
 │   │                          rubric_service (reads configs/rubric.json), library_service,
 │   │                          web_search_service (the only Tavily import; trusted domains, page copies),
 │   │                          telemetry_appinsights_service (metadata-only GenAI spans),
 │   │                          telemetry_sql_service (full interaction record, background writer),
 │   │                          results_store_service (every item review with its provenance),
+│   │                          decision_service (people's decisions on stored reviews; the queue),
 │   │                          sqlserver_service (the one place SQL Server connections are opened)
 │   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md,
 │   │                          03_blind_answer.md, 04_harm_review.md
