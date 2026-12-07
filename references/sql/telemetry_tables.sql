@@ -6,7 +6,7 @@
 -- (failed ones included); one AiToolCall per tool the model called in a turn.
 -- Content columns (RequestJson, ResponseJson, InputJson, OutputJson) hold exam item text and
 -- are NULL when Telemetry:SqlServer:StoreContent is false. Retention is a database policy
--- (not applied by the app): agree the period with exam security.
+-- (not applied by the app); currently indefinite (2026-12-06), may change with exam security.
 
 IF SCHEMA_ID(N'PatientHarm') IS NULL EXEC(N'CREATE SCHEMA [PatientHarm]');
 GO

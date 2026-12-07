@@ -141,6 +141,6 @@ Notes
   24 judge turns with 23 tool calls, 5 web searches), every one tagged with its item and claim,
   $0.0191. Both sinks together: `judge-claims ITEM-002` 25 interactions, 0 failed, $0.0140; App Insights
   accepted every batch. The exporter's own health counters (statsbeat) stay on: only an environment
-  variable turns them off. Open: retention of the content columns is a database
-  policy to agree with exam security; OpenTelemetry is pinned at 1.38.0 because the Azure exporter
+  variable turns them off. Retention: indefinite for now (user decision 2026-12-06; nothing is
+  purged); a period may still be agreed with exam security later. OpenTelemetry is pinned at 1.38.0 because the Azure exporter
   beta breaks on 1.39+.
