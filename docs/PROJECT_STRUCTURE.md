@@ -36,7 +36,9 @@ patient-harm/
 │   │                          rubric_service (reads configs/rubric.json), library_service,
 │   │                          web_search_service (the only Tavily import; trusted domains, page copies),
 │   │                          telemetry_appinsights_service (metadata-only GenAI spans),
-│   │                          telemetry_sql_service (full interaction record; the only pyodbc import)
+│   │                          telemetry_sql_service (full interaction record, background writer),
+│   │                          results_store_service (every item review with its provenance),
+│   │                          sqlserver_service (the one place SQL Server connections are opened)
 │   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md,
 │   │                          03_blind_answer.md, 04_harm_review.md
 │   └── utils/
@@ -53,7 +55,7 @@ patient-harm/
 ├── data/
 │   ├── raw/synthetic/         items, library, comments, expected_findings (all invented)
 │   ├── interim/  processed/  external/   (interim/web_snapshots/: saved web pages, gitignored)
-├── references/{sql,postman}/  sql/telemetry_tables.sql (run by telemetry-setup); item bank SQL when built
+├── references/{sql,postman}/  sql/telemetry_tables.sql and sql/results_tables.sql (run by db-setup); item bank SQL when built
 ├── docs/                      build-plan.md, PROJECT_STRUCTURE.md, committee-decisions.md (plan .docx is gitignored)
 ├── notebooks/  reports/figures/  diagrams/  trained_models/  logs/
 ├── Docker/                    Dockerfile (+ msodbcsql18 for SQL Server) and entrypoint.sh
@@ -72,3 +74,6 @@ patient-harm/
 - Telemetry is emitted at the choke points (`llm_clients.call_model`, `llm_clients.run_tool_loop`,
   `web_search_service.search`), never by agents. Pipeline stages only set `telemetry.scope(item,
   claim)`. The entry point configures the sinks and makes each live command one run.
+- Results store: the entry point opens it for review commands and the pipeline hands each finished
+  review to it (`review_items(on_review=...)`); pipelines and agents never write to a database.
+  Unlike telemetry, a result that cannot be stored is never silent: kept as a file, non-zero exit.

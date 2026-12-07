@@ -13,6 +13,7 @@
 | 4b | Tavily web search: judge `search_web` tool for currency flags, query guard, library currency sweep | No item wording leaves in a query; only trusted domains are searched; a web page never changes a status; every flag is checked word for word and routes to a person; a high-risk claim with no web search sent is needs_review; the sweep only creates curator tasks | Built; judge loop run live on ITEM-002 |
 | 4c | Harmful distractors: harm if chosen from code dose and age checks and both reviewers | Every distractor is rated; harmful ones are listed on the item with sources; a severe one keeps the item out of logged_with_sampled_audit; item risk unchanged | Built; live on ITEM-001 and ITEM-008 (reviewer_b proxy down) |
 | 4d | Telemetry: every AI interaction (model call, tool-loop turn, web search, failures included) to Application Insights (metadata only) and SQL Server (full record) | Each interaction is recorded once with run, item and claim, models, tokens, latency, cost and status; no item text reaches App Insights; a telemetry failure never stops a review | Built; live 2026-12-05 to App Insights and SQL Server on DevOps02 (smoke-test, judge-claims ITEM-002) |
+| 4e | Results store: every item review in SQL Server with what it was based on | Each review is stored whole (route, risk, every claim, finding and failed step) with the item text and its hash, and each run with the rubric, prompts and config in force; joins to telemetry by run id; a review is never lost silently | Built; live 2026-12-07 on DevOps02 (review-items ITEM-002) |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -143,4 +144,22 @@ Notes
   accepted every batch. The exporter's own health counters (statsbeat) stay on: only an environment
   variable turns them off. Retention: indefinite for now (user decision 2026-12-06; nothing is
   purged); a period may still be agreed with exam security later. OpenTelemetry is pinned at 1.38.0 because the Azure exporter
-  beta breaks on 1.39+.
+  beta breaks on 1.39+. ODBC Driver 18 installed 2026-12-07; the fallback is no longer used here.
+- Step 4e (results store): `services/results_store_service.py`, tables in
+  `references/sql/results_tables.sql` (`db-setup` creates them and the telemetry tables).
+  `ReviewRun` (one per review command, RunId = telemetry run id): git commit, library version and
+  as-of date, the rubric JSON and its sha256, every system prompt with its sha256, and the merged
+  config with secrets masked (`config.redacted()`). `ItemReview`: route, risk, reasons, counts
+  (claims, judged, not judged, failed steps, harmful distractors), the item as reviewed with its
+  sha256, and the complete ItemReview JSON. `ReviewClaim`: every claim, judged or not (and why),
+  with status, severity, route, reasons, reviewer severities, citations with their word-for-word
+  result, currency flags and the judge's tool trace. `ItemFinding`: code dose / age / reference
+  findings, blind answers, reviewer reports, omissions, harmful distractors, rejected claims and
+  extraction problems, failed ones included. Rows are only inserted (a re-review is a new run).
+  Failure policy is the opposite of telemetry's: writes are synchronous and retried; a review
+  that still cannot be written goes to `reports/unsaved_results/<run>/` and the command exits 1;
+  an enabled store whose run row cannot be written stops the command before any model call
+  (exit 2). Live 2026-12-07: `review-items ITEM-002` routed urgent_physician, risk 4; stored with
+  9 claims (6 judged, 3 patient details), 13 findings including reviewer_b's two failed calls
+  (proxy 504), and it joins to its 27 telemetry interactions; one login timeout was retried.
+  Not yet: human decisions on a review (who looked, what they decided) and a query/report view.

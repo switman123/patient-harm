@@ -16,6 +16,7 @@ Nothing is read at import time.
 """
 
 import json
+import re
 import logging
 import os
 import threading
@@ -91,15 +92,38 @@ class Config:
             node = node[part]
         return node
 
+    def redacted(self) -> dict:
+        """The merged config with every secret masked, for run records (what settings made a decision)."""
+        return _redact(self._data)
+
     def resolve_path(self, value: str) -> Path:
         """Resolve a config path relative to the project base directory."""
         path = Path(value)
         return path if path.is_absolute() else self.base_dir / path
 
 
+_SECRET_KEY = re.compile(r"(key|password|secret|token|pwd|connectionstring|credential)", re.I)
+_SECRET_VALUE = re.compile(r"(InstrumentationKey=|Password=|PWD=|AccountKey=|SharedAccessKey=)", re.I)
+
+
+def _redact(node):
+    """Mask values under secret-looking keys and any value that looks like a connection string."""
+    if isinstance(node, dict):
+        return {k: ("***" if _SECRET_KEY.search(k) and v not in (None, "") and not isinstance(v, (dict, list, bool))
+                    else _redact(v)) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_redact(v) for v in node]
+    if isinstance(node, str) and _SECRET_VALUE.search(node):
+        return "***"
+    return node
+
+
 class _ConfigProxy:
     def get(self, key: str, default=None):
         return Config().get(key, default)
+
+    def redacted(self) -> dict:
+        return Config().redacted()
 
     def resolve_path(self, value: str) -> Path:
         return Config().resolve_path(value)

@@ -84,6 +84,17 @@
     "Tavily": {
         "ApiKey": "XXXX"
     },
+    // Results store: every item review (route, risk, claims, findings, failed steps) with the
+    // rubric, prompts and config (secrets masked) in force, in SQL Server under the telemetry run
+    // id. Off by default. Switched on but not writable: a review command stops before any model
+    // call. A review that cannot be written is kept as a file and the command exits non-zero.
+    // Create the tables once with: db-setup (Database* settings below).
+    "ResultsStore": {
+        "Enabled": false,
+        "Schema": "PatientHarm",
+        "WriteAttempts": 3,
+        "UnsavedDirectory": "reports/unsaved_results"
+    },
     // Telemetry: one record per AI interaction (model call, tool-loop turn, web search), failed
     // ones included. Both sinks are off by default. A sink switched on but not configured stops
     // a live command before any model call; a sink failing mid-run never stops a review.
@@ -93,7 +104,7 @@
             "Enabled": false
         },
         "SqlServer": {
-            // The full record. Create the tables once with: telemetry-setup
+            // The full record. Create the tables once with: db-setup (or telemetry-setup)
             "Enabled": false,
             "Schema": "PatientHarm",
             // true: request, response and tool input/output text are stored (exam content).

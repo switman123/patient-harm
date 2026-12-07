@@ -265,8 +265,16 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
     return review
 
 
-def review_items(items: list[Item], tracker: UsageTracker) -> list[ItemReview]:
+def review_items(items: list[Item], tracker: UsageTracker, on_review=None) -> list[ItemReview]:
+    """Review each item in turn. `on_review(item, review)` is called as soon as each item is done
+    (the results store saves it then, so a run that stops part way keeps what it finished)."""
     extract_client = llm_clients.get_llm_client(claim_extraction_agent.AGENT)
     judge_client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
     reviewers = reviewer_clients()
-    return [review_item(item, tracker, extract_client, judge_client, reviewers) for item in items]
+    reviews = []
+    for item in items:
+        review = review_item(item, tracker, extract_client, judge_client, reviewers)
+        if on_review is not None:
+            on_review(item, review)
+        reviews.append(review)
+    return reviews

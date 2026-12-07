@@ -10,104 +10,60 @@ login) before it logs and drops a record. shutdown() drains the queue (bounded b
 This is the only store that holds content: with Telemetry:SqlServer:StoreContent true (the
 default) the full request, response and tool input/output go in the *Json columns; false leaves
 them NULL. Tables: references/sql/telemetry_tables.sql, in schema Telemetry:SqlServer:Schema
-(default PatientHarm), created by the `telemetry-setup` command. The connection uses the
-top-level Database* settings; DatabaseDriver falls back to the newest installed
-"ODBC Driver NN for SQL Server" with a warning when the configured one is missing.
+(default PatientHarm), created by the `db-setup` (or `telemetry-setup`) command. The connection
+comes from services/sqlserver_service.py (top-level Database* settings).
 """
 
 import logging
 import queue
-import re
 import threading
 import time
 from pathlib import Path
 
+from services import sqlserver_service
 from utils import telemetry
 from utils.config_loader import config
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SCHEMA = "PatientHarm"
-DEFAULT_DRIVER = "ODBC Driver 18 for SQL Server"
-DEFAULT_PORT = 1433
+APP = "patient-harm telemetry"
 DEFAULT_QUEUE_SIZE = 10000
 DEFAULT_WRITE_ATTEMPTS = 3
 BACKOFF_SECONDS = 2.0
 # The repo copy (references/ is not in the Docker image; run telemetry-setup from a checkout).
 DDL_FILE = Path(__file__).resolve().parents[2] / "references" / "sql" / "telemetry_tables.sql"
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _STOP = object()
-_warned_drivers: set[str] = set()
 
 
 def schema() -> str:
-    name = config.get("Telemetry:SqlServer:Schema", DEFAULT_SCHEMA)
-    if not isinstance(name, str) or not _IDENTIFIER.match(name):
-        raise telemetry.TelemetryConfigError("Telemetry:SqlServer:Schema %r is not a plain SQL identifier" % name)
-    return name
-
-
-def _driver() -> str:
-    import pyodbc
-
-    wanted = config.get("DatabaseDriver", DEFAULT_DRIVER)
-    installed = pyodbc.drivers()
-    if wanted in installed:
-        return wanted
-    versions = sorted((int(m.group(1)), d) for d in installed if (m := re.match(r"ODBC Driver (\d+) for SQL Server$", d)))
-    if not versions:
-        raise telemetry.TelemetryConfigError("ODBC driver %r is not installed and no other 'ODBC Driver NN for SQL "
-                                             "Server' is (installed: %s)" % (wanted, ", ".join(installed) or "none"))
-    if wanted not in _warned_drivers:
-        _warned_drivers.add(wanted)
-        logger.warning("ODBC driver %r is not installed; using %r", wanted, versions[-1][1])
-    return versions[-1][1]
-
-
-def _setting(key: str) -> str:
-    value = config.get(key, "")
-    if value is None or not str(value).strip() or "XXXX" in str(value):
-        raise telemetry.TelemetryConfigError("%s is missing or a placeholder in config.json" % key)
-    return str(value).strip()
+    try:
+        return sqlserver_service.identifier(config.get("Telemetry:SqlServer:Schema", DEFAULT_SCHEMA),
+                                            "Telemetry:SqlServer:Schema")
+    except sqlserver_service.DatabaseConfigError as exc:
+        raise telemetry.TelemetryConfigError(str(exc)) from exc
 
 
 def connection_string() -> str:
-    """ODBC connection string from the top-level Database* settings. Contains the password: never log it."""
-    parts = ["DRIVER={%s}" % _driver(),
-             "SERVER=%s,%s" % (_setting("DatabaseServer"), config.get("DatabasePort", DEFAULT_PORT)),
-             "DATABASE=%s" % _setting("DatabaseName"),
-             "Encrypt=yes",
-             "TrustServerCertificate=%s" % ("yes" if config.get("DatabaseTrustServerCertificate", True) else "no"),
-             "APP=patient-harm telemetry"]
-    auth = str(config.get("DatabaseAuth", "sql")).strip().lower()
-    if auth == "sql":
-        parts += ["UID=%s" % _setting("DatabaseUserName"), "PWD={%s}" % _setting("DatabasePassword").replace("}", "}}")]
-    elif auth in ("windows", "integrated"):
-        parts.append("Trusted_Connection=yes")
-    else:
-        raise telemetry.TelemetryConfigError("DatabaseAuth must be 'sql' or 'windows', got %r" % auth)
-    return ";".join(parts)
+    """ODBC connection string (services/sqlserver_service.py). Contains the password: never log it."""
+    try:
+        return sqlserver_service.connection_string(APP)
+    except sqlserver_service.DatabaseConfigError as exc:
+        raise telemetry.TelemetryConfigError(str(exc)) from exc
 
 
 def connect():
-    import pyodbc
-
-    return pyodbc.connect(connection_string(), timeout=int(config.get("DatabaseTimeoutSeconds", 15)))
+    return sqlserver_service.connect(APP)
 
 
 def ddl_batches() -> list[str]:
     """The DDL script split on GO lines, with the configured schema name."""
-    text = DDL_FILE.read_text(encoding="utf-8").replace("PatientHarm", schema())
-    return [b.strip() for b in re.split(r"^\s*GO\s*$", text, flags=re.M | re.I) if b.strip()]
+    return sqlserver_service.ddl_batches(DDL_FILE, schema())
 
 
 def create_tables() -> None:
     """Run the DDL (idempotent). Needs CREATE SCHEMA / CREATE TABLE permission."""
-    with connect() as conn:
-        cur = conn.cursor()
-        for batch in ddl_batches():
-            cur.execute(batch)
-        conn.commit()
+    sqlserver_service.run_ddl(DDL_FILE, schema())
 
 
 # --- rows ------------------------------------------------------------------------------------------

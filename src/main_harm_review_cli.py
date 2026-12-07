@@ -7,6 +7,11 @@ The tool never edits or approves content: it reads items and reports findings.
 Telemetry (utils/telemetry.py) is configured here too. Every command that can call a model or
 the web (LIVE_COMMANDS) is one telemetry run: started before the command, ended with its exit
 code (or the exception), and flushed before the process exits. Offline commands record nothing.
+
+The results store (services/results_store_service.py) is opened here for commands that produce item
+reviews (RESULTS_COMMANDS): each review is saved as soon as it is finished, under the telemetry
+run id. A store that is enabled but cannot be written stops the command before any model call
+(exit 2); a review that cannot be stored is kept as a file and makes the command exit non-zero.
 """
 
 import argparse
@@ -260,7 +265,7 @@ def cmd_review_items(args) -> int:
     from utils.usage_tracker import UsageTracker
 
     tracker = UsageTracker()
-    reviews = pipeline_item_review.review_items(_items(args), tracker)
+    reviews = pipeline_item_review.review_items(_items(args), tracker, on_review=_on_review(args))
     if args.json:
         print(json.dumps([r.model_dump(mode="json") for r in reviews], indent=2))
     else:
@@ -338,7 +343,7 @@ def cmd_evaluate_items(args) -> int:
         from utils.usage_tracker import UsageTracker
 
         tracker = UsageTracker()
-        reviews = pipeline_item_review.review_items(_items(args), tracker)
+        reviews = pipeline_item_review.review_items(_items(args), tracker, on_review=_on_review(args))
         print("cost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
         out = config.resolve_path("reports") / "evaluations" / datetime.now().strftime("%Y%m%d-%H%M%S")
         out.mkdir(parents=True, exist_ok=True)
@@ -350,6 +355,29 @@ def cmd_evaluate_items(args) -> int:
         print("saved run and report to %s" % out, file=sys.stderr)
     _print_report(report)
     return 0 if report.safety_gate_passed else 1
+
+
+def _on_review(args):
+    """The results store's save, when run_command opened one for this command."""
+    store = getattr(args, "results_store", None)
+    return store.save_review if store is not None else None
+
+
+def cmd_db_setup(_args) -> int:
+    """Create the telemetry and results tables in SQL Server (idempotent; needs CREATE permission)."""
+    from services import results_store_service
+
+    code = cmd_telemetry_setup(_args)
+    try:
+        results_store_service.create_tables()
+    except Exception as exc:  # noqa: BLE001 - report any database or config error and exit non-zero
+        logger.error("db-setup failed for the results tables: %s: %s", type(exc).__name__, exc)
+        print("FAIL  %s: %s" % (type(exc).__name__, exc))
+        return 1
+    s = results_store_service.schema()
+    print("results tables ready: [%s].[ReviewRun], [%s].[ItemReview], [%s].[ReviewClaim], [%s].[ItemFinding]"
+          % (s, s, s, s))
+    return code
 
 
 def cmd_telemetry_setup(_args) -> int:
@@ -373,29 +401,66 @@ def cmd_telemetry_setup(_args) -> int:
 # Commands that can call a model or the web; each is one telemetry run.
 LIVE_COMMANDS = ("smoke-test", "extract-claims", "judge-claims", "library-currency-sweep", "web-search-test",
                  "review-items", "evaluate-items")
+# Commands that produce item reviews; their results go to the results store when it is enabled.
+RESULTS_COMMANDS = ("review-items", "evaluate-items")
+
+
+def _open_results_store(args):
+    """The results store for this command, None when it does not apply or is switched off."""
+    if args.command not in RESULTS_COMMANDS:
+        return None
+    from services import results_store_service
+
+    if not results_store_service.enabled():
+        logger.warning("ResultsStore:Enabled is false: these reviews are not stored in the results database")
+        return None
+    return results_store_service.ResultsStore.from_config()
 
 
 def run_command(args, argv: list[str]) -> int:
-    """Run the command; for a live one, wrap it in a telemetry run. Telemetry never changes the exit code."""
+    """Run the command; for a live one, wrap it in a telemetry run and, for a review command, the
+    results store. Telemetry never changes the exit code; a review that could not be stored does."""
+    from services import results_store_service
+
     live = args.command in LIVE_COMMANDS and not (args.command == "evaluate-items" and args.reviews)
     if not live:
         return args.func(args)
     try:
         telemetry.configure()
-    except telemetry.TelemetryConfigError as exc:
+        store = _open_results_store(args)
+    except (telemetry.TelemetryConfigError, results_store_service.ResultsStoreConfigError) as exc:
         logger.error("%s", exc)
-        print("telemetry is not configured: %s" % exc, file=sys.stderr)
+        print("not configured: %s" % exc, file=sys.stderr)
+        telemetry.shutdown(5.0)
         return 2
-    telemetry.start_run(args.command, " ".join(argv))
-    code, error = None, None
+    run = telemetry.start_run(args.command, " ".join(argv))
+    code, error, store_open = None, None, False
     try:
+        if store is not None:
+            try:
+                store.start_run(run)
+                store_open = True
+            except results_store_service.ResultsStoreConfigError as exc:
+                logger.error("%s", exc)
+                print("results store unavailable, nothing was reviewed: %s" % exc, file=sys.stderr)
+                code = 2
+                return code
+        args.results_store = store
         code = args.func(args)
+        if store is not None and store.unsaved:
+            print("%d review(s) could NOT be stored in the results database; kept as files:" % store.unsaved,
+                  file=sys.stderr)
+            for path in store.unsaved_files:
+                print("  %s" % path, file=sys.stderr)
+            code = code or 1
         return code
     except BaseException as exc:
         error = exc
         raise
     finally:
         telemetry.end_run(code, error)
+        if store_open:
+            store.end_run(run)
         telemetry.shutdown(float(config.get("Telemetry:ShutdownTimeoutSeconds", 30)))
 
 
@@ -445,6 +510,8 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.set_defaults(func=cmd_evaluate_items)
     sub.add_parser("telemetry-setup", help="Create the telemetry tables in SQL Server (idempotent)"
                    ).set_defaults(func=cmd_telemetry_setup)
+    sub.add_parser("db-setup", help="Create the telemetry and results tables in SQL Server (idempotent)"
+                   ).set_defaults(func=cmd_db_setup)
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items")
