@@ -61,6 +61,16 @@ def main(argv: list[str] | None = None) -> int:
         print(problem, file=sys.stderr)
         return 2
     configure_logging()
+    from services import telemetry_newrelic_service
+    from utils import telemetry
+
+    if telemetry_newrelic_service.web_apm_enabled():
+        try:
+            telemetry_newrelic_service.endpoint(), telemetry_newrelic_service.license_key()
+        except telemetry.TelemetryConfigError as exc:
+            logger.error("%s", exc)
+            print("not configured: %s" % exc, file=sys.stderr)
+            return 2
 
     import uvicorn
 

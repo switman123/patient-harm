@@ -16,7 +16,7 @@
 | 4e | Results store: every item review in SQL Server with what it was based on | Each review is stored whole (route, risk, every claim, finding and failed step) with the item text and its hash, and each run with the rubric, prompts and config in force; joins to telemetry by run id; a review is never lost silently | Built; live 2026-12-07 on DevOps02 (review-items ITEM-002) |
 | 4f | Human decisions on stored reviews | A named person records verdict, action and rationale on a review (or one claim or finding); rubric rules decide who may decide; decisions are append-only with the hashes of what was seen; a queue lists reviews still waiting for a person | Built; live 2026-12-07 on DevOps02 (queue, show-review, refused decision) |
 | 4g | Reviewer web UI | A person sees the queue, the item as reviewed, every claim with the judge's evidence and both reviewers, findings, earlier decisions and every AI interaction behind the review, and records a decision through the same rubric checks | Built; live 2026-12-07 on DevOps02 (pages, 27 interactions, refused and forged decisions wrote nothing) |
-| 4h | New Relic | Metadata-only AI-interaction telemetry to New Relic as a third sink beside App Insights and SQL, plus APM for the web UI; no item text | Next |
+| 4h | New Relic | Metadata-only AI-interaction telemetry to New Relic as a third sink beside App Insights and SQL, plus request spans for the web UI; no item text, no error messages by default | Built; live 2026-12-07 (US region) |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
@@ -206,3 +206,19 @@ Notes
   Azure exporter allows. Not yet: ABP sign-in (identity is still the typed name), hosting
   anywhere but this machine, and a cross-review report (catch rates, reviewer agreement, decision
   verdicts over time).
+- Step 4h (New Relic): `services/telemetry_newrelic_service.py`, a third telemetry sink beside App
+  Insights and SQL Server, switched on by Telemetry:NewRelic:Enabled with NewRelic:LicenseKey (an
+  ingest license key, sent as the OTLP api-key header). The span code App Insights used moved to
+  `services/telemetry_otel_service.py` (SpanSink), so both services get exactly the same
+  metadata-only spans built from our own records: run root spans, one span per AI interaction
+  with GenAI attributes, tool calls as children. OTLP, not the New Relic Python agent, because
+  the agent instruments everything and forwards logs by default, and our logs and pages can carry
+  item wording. New Relic is a third-party service, so it gets error types but not error
+  messages (they can quote what was sent to a model) unless SendErrorMessages is true. Region US,
+  EU or FedRAMP picks New Relic's OTLP endpoint (or an explicit https Endpoint). The web UI sends
+  one request span per page as `<ServiceName>-web` (WebApm): method, route template, status and
+  latency only, never ids in the path, query values, form fields or the client address. A sink
+  switched on without a usable key stops a live command (exit 2) and the web server before
+  anything runs. Live 2026-12-07: smoke-test and web UI spans arrived in New Relic (US) as
+  `patient-harm` and `patient-harm-web`; the reviewer_b proxy 504 showed as error.type only, with
+  no message. Not yet: New Relic dashboards and alerts.

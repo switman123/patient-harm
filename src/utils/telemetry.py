@@ -7,11 +7,13 @@ findings. All model and web traffic already passes through three choke points
 Interaction here and emit() it; agents and pipelines only say which item and claim they are
 working on (scope()).
 
-Sinks (both off by default, switched on in config; configure() runs once in the entry point):
+Sinks (all off by default, switched on in config; configure() runs once in the entry point):
   - Application Insights (services/telemetry_appinsights_service.py): OpenTelemetry spans with
     the GenAI attributes. Metadata only (ids, models, tokens, latency, cost, status, hashes);
     never prompt, response or tool text, because item text must stay in ABP-controlled stores
     and App Insights is a shared monitoring service.
+  - New Relic (services/telemetry_newrelic_service.py): the same spans over OTLP, with error
+    types but not error messages unless allowed (a third-party service).
   - SQL Server (services/telemetry_sql_service.py): the complete record, including the full
     request and response text when Telemetry:SqlServer:StoreContent is true (the default).
 
@@ -207,6 +209,10 @@ def configure() -> None:
         from services import telemetry_appinsights_service
 
         add_sink(telemetry_appinsights_service.AppInsightsSink.from_config())
+    if config.get("Telemetry:NewRelic:Enabled", False):
+        from services import telemetry_newrelic_service
+
+        add_sink(telemetry_newrelic_service.NewRelicSink.from_config())
     if config.get("Telemetry:SqlServer:Enabled", False):
         from services import telemetry_sql_service
 

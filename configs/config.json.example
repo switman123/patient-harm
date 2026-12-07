@@ -104,12 +104,23 @@
         "AllowRemote": false
     },
     // Telemetry: one record per AI interaction (model call, tool-loop turn, web search), failed
-    // ones included. Both sinks are off by default. A sink switched on but not configured stops
+    // ones included. Every sink is off by default. A sink switched on but not configured stops
     // a live command before any model call; a sink failing mid-run never stops a review.
     "Telemetry": {
         "AppInsights": {
             // Metadata only (ids, models, tokens, latency, cost, status, hashes); never item text.
             "Enabled": false
+        },
+        "NewRelic": {
+            // The same metadata-only spans over OTLP, plus the web UI's request spans (WebApm).
+            // A third-party service: error types are sent, error messages only if allowed.
+            "Enabled": false,
+            // US | EU | FedRAMP (or set "Endpoint" to an https:// URL)
+            "Region": "US",
+            // The web UI reports as <ServiceName>-web.
+            "ServiceName": "patient-harm",
+            "WebApm": true,
+            "SendErrorMessages": false
         },
         "SqlServer": {
             // The full record. Create the tables once with: db-setup (or telemetry-setup)
@@ -119,6 +130,10 @@
             "StoreContent": true
         },
         "ShutdownTimeoutSeconds": 30
+    },
+    "NewRelic": {
+        // New Relic > API keys > an INGEST - LICENSE key for the account (sent as the api-key header).
+        "LicenseKey": "XXXX"
     },
     "ApplicationInsights": {
         // Copy from the Application Insights resource: Overview > Essentials > Connection String.

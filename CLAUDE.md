@@ -42,8 +42,9 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
   flags that route to a person; the curated library stays the authority. Queries pass
   `checks/query_guard.py`: keywords only, never item wording.
 - Telemetry: every AI interaction is emitted from `llm_clients` and `web_search_service` via
-  `utils/telemetry.py`, never from agents. App Insights gets metadata only, never item text; the full
-  record goes to SQL Server (`[PatientHarm]` schema). Telemetry failures never stop a review.
+  `utils/telemetry.py`, never from agents. App Insights and New Relic get the same metadata-only
+  spans (`services/telemetry_otel_service.py`; New Relic over OTLP, never its agent, and without
+  error messages by default), never item text; the full record goes to SQL Server (`[PatientHarm]` schema). Telemetry failures never stop a review.
 - Results store (`services/results_store_service.py`): every item review is stored whole with the
   rubric, prompts and config (secrets masked) in force, under the telemetry run id. Capture as much
   as possible: each AI decision must be reconstructable and defensible. A review that cannot be

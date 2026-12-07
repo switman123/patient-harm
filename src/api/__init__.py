@@ -17,6 +17,7 @@ user and database login); ABP sign-in replaces it before the app is hosted anywh
 
 import logging
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -36,7 +37,25 @@ SECURITY_HEADERS = {
     "Cache-Control": "no-store",  # pages carry item text: never kept in a browser or proxy cache
 }
 
-app = FastAPI(title="Patient harm review", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Request spans to New Relic when Telemetry:NewRelic is on (main_harm_review_web.py checks the
+    settings first, so a bad key stops the server before it serves anything)."""
+    from services import telemetry_newrelic_service
+
+    app.state.apm = (telemetry_newrelic_service.NewRelicSink.from_config(web=True)
+                     if telemetry_newrelic_service.web_apm_enabled() else None)
+    logger.info("web request spans: %s", "New Relic" if app.state.apm else "off")
+    try:
+        yield
+    finally:
+        if app.state.apm is not None:
+            app.state.apm.shutdown(float(config.get("Telemetry:ShutdownTimeoutSeconds", 30)))
+
+
+app = FastAPI(title="Patient harm review", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 def allowed_host(host_header: str | None) -> bool:
@@ -58,9 +77,24 @@ async def security_headers(request: Request, call_next):
         response = PlainTextResponse("host not allowed", status_code=400)
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
-    logger.info("%s %s %s %.0fms from %s", request.method, request.url.path, response.status_code,
-                (time.perf_counter() - started) * 1000, request.client.host if request.client else "-")
+    latency_ms = (time.perf_counter() - started) * 1000
+    logger.info("%s %s %s %.0fms from %s", request.method, request.url.path, response.status_code, latency_ms,
+                request.client.host if request.client else "-")
+    _record_request(request, response.status_code, latency_ms)
     return response
+
+
+def _record_request(request: Request, status_code: int, latency_ms: float) -> None:
+    """One request span (method, route template, status, latency): never the path's values, query,
+    form or client address. Monitoring never breaks a page."""
+    apm = getattr(request.app.state, "apm", None)
+    if apm is None:
+        return
+    route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+    try:
+        apm.record_request(request.method, route, status_code, latency_ms)
+    except Exception:  # noqa: BLE001 - monitoring never breaks a page
+        logger.exception("request span failed")
 
 
 app.mount("/static", StaticFiles(directory=web.STATIC_DIR), name="static")
