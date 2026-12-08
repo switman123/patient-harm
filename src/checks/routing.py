@@ -319,6 +319,11 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
         reasons.append("item cites %s %s%s" % (r.problem.replace("_", " "), r.doc_id,
                                               "; superseded by %s" % r.superseded_by if r.superseded_by else ""))
     harmful = distractor_harm.harmful_distractors(item, dose_findings, restriction_findings, reviewer_reports)
+    if item.unseen_media:  # no model saw these, so nothing about them is reviewed: a person must look
+        routes.append(default)
+        reasons.append("item has %d image(s) or video(s) the review could not see (%s); a person must check them"
+                       % (len(item.unseen_media), ", ".join(item.unseen_media[:3])
+                          + (", ..." if len(item.unseen_media) > 3 else "")))
     harm_routes, harm_reasons = distractor_harm.routes_and_reasons(harmful, reviewer_reports)
     routes += harm_routes  # never severities: a harmful wrong answer is not item risk
     reasons += harm_reasons

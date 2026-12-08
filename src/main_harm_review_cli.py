@@ -41,9 +41,20 @@ def configure_logging() -> None:
     logging.getLogger("azure").setLevel(logging.WARNING)
 
 
-def cmd_list_items(_args) -> int:
-    for item in item_bank_service.load_items():
-        print("%s  v%d  %-20s %s" % (item.id, item.version, item.category, item.stem[:70]))
+def cmd_list_items(args) -> int:
+    """List items (no model call). For the item bank, also what each item carries and what was skipped."""
+    items, skipped = item_bank_service.load(limit=args.limit)
+    for item in items:
+        flags = []
+        if item.citations:
+            flags.append("%d citation(s)" % len(item.citations))
+        if item.unseen_media:
+            flags.append("%d unseen image(s)" % len(item.unseen_media))
+        print("%s  v%d  %-20.20s %-70.70s %s" % (item.id, item.version, item.category, " ".join(item.stem.split()),
+                                                 " ".join(flags)))
+    for item_id, reason in skipped:
+        print("SKIPPED %s: %s" % (item_id, reason))
+    print("%d item(s), %d skipped" % (len(items), len(skipped)))
     return 0
 
 
@@ -101,7 +112,7 @@ def cmd_extract_claims(args) -> int:
     from pipelines import pipeline_item_review
     from utils.usage_tracker import UsageTracker
 
-    items = item_bank_service.load_items() if args.all else [item_bank_service.get_item(i) for i in args.item_ids]
+    items = _items(args)
     tracker = UsageTracker()
     claim_sets = pipeline_item_review.extract_claims_for_items(items, tracker)
     if args.json:
@@ -129,7 +140,7 @@ def cmd_judge_claims(args) -> int:
     from pipelines import pipeline_item_review
     from utils.usage_tracker import UsageTracker
 
-    items = item_bank_service.load_items() if args.all else [item_bank_service.get_item(i) for i in args.item_ids]
+    items = _items(args)
     tracker = UsageTracker()
     ok = True
     report = []
@@ -164,7 +175,10 @@ def cmd_judge_claims(args) -> int:
 
 
 def _items(args):
-    return item_bank_service.load_items() if args.all else [item_bank_service.get_item(i) for i in args.item_ids]
+    """The named items, or every item of the configured source and set (--all), or the first N (--limit)."""
+    if args.item_ids:
+        return item_bank_service.get_items(args.item_ids)
+    return item_bank_service.load_items(limit=getattr(args, "limit", None))
 
 
 def cmd_check_doses(args) -> int:
@@ -569,25 +583,30 @@ def run_command(args, argv: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Patient harm review prototype (synthetic data only).")
+    parser = argparse.ArgumentParser(description="Patient harm review prototype (synthetic items, or the MOCAPeds item bank with ItemBank:Source = sqlserver).")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("list-items", help="List items from the configured item source").set_defaults(func=cmd_list_items)
+    listing = sub.add_parser("list-items", help="List items from the configured item source")
+    listing.add_argument("--limit", type=int, metavar="N", help="only the first N items")
+    listing.set_defaults(func=cmd_list_items)
     smoke = sub.add_parser("smoke-test", help="LIVE: one tiny structured call per provider (costs tokens)")
     smoke.add_argument("--agent", choices=sorted(_SMOKE_AGENTS), help="test only this agent")
     smoke.set_defaults(func=cmd_smoke_test)
     extract = sub.add_parser("extract-claims", help="LIVE: split items into claims tagged by part, role, topic")
     extract.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     extract.add_argument("--all", action="store_true", help="every item from the configured source")
+    extract.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
     extract.add_argument("--json", action="store_true", help="print ClaimSets as JSON")
     extract.set_defaults(func=cmd_extract_claims)
     judge = sub.add_parser("judge-claims", help="LIVE: extract claims and judge each against the library")
     judge.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     judge.add_argument("--all", action="store_true", help="every item from the configured source")
+    judge.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
     judge.add_argument("--json", action="store_true", help="print claim sets and judgements as JSON")
     judge.set_defaults(func=cmd_judge_claims)
     doses = sub.add_parser("check-doses", help="OFFLINE: dose, unit and reference checks by code only")
     doses.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     doses.add_argument("--all", action="store_true", help="every item from the configured source")
+    doses.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
     doses.set_defaults(func=cmd_check_doses)
     sub.add_parser("library-status", help="OFFLINE: library documents, status and review dates"
                    ).set_defaults(func=cmd_library_status)
@@ -601,6 +620,7 @@ def main(argv: list[str] | None = None) -> int:
     review = sub.add_parser("review-items", help="LIVE: code checks, claims, judging and rubric routing")
     review.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     review.add_argument("--all", action="store_true", help="every item from the configured source")
+    review.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
     review.add_argument("--json", action="store_true", help="print ItemReviews as JSON")
     review.add_argument("--verbose", action="store_true", help="also list claims routed to standard_sme with no severity")
     review.set_defaults(func=cmd_review_items)
@@ -608,6 +628,7 @@ def main(argv: list[str] | None = None) -> int:
                                                      "planted ground truth")
     evaluate.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
     evaluate.add_argument("--all", action="store_true", help="every item from the configured source")
+    evaluate.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
     evaluate.add_argument("--reviews", metavar="PATH", help="score a saved reviews.json instead of running live")
     evaluate.add_argument("--reroute", action="store_true", help="with --reviews: rerun code checks and routing "
                                                                  "on the saved claims and judgements (no model call)")
@@ -643,8 +664,12 @@ def main(argv: list[str] | None = None) -> int:
     needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items")
     if args.command == "evaluate-items" and not args.reviews:
         needs_items += ("evaluate-items",)
-    if args.command in needs_items and bool(args.all) == bool(args.item_ids):
-        parser.error("%s needs either ITEM_ID(s) or --all, not both" % args.command)
+    if args.command in needs_items:
+        many = bool(args.all or args.limit)
+        if many == bool(args.item_ids):
+            parser.error("%s needs either ITEM_ID(s) or --all / --limit N, not both" % args.command)
+        if args.limit is not None and args.limit < 1:
+            parser.error("--limit must be at least 1")
 
     configure_logging()
     try:

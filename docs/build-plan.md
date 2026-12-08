@@ -19,7 +19,10 @@
 | 4h | New Relic | Metadata-only AI-interaction telemetry to New Relic as a third sink beside App Insights and SQL, plus request spans for the web UI; no item text, no error messages by default | Built; live 2026-12-07 (US region) |
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
-| 7 | SQL Server item source | `ItemBank:Source = "sqlserver"` returns the same `Item` contract, read-only | |
+| 7a | SQL Server item source: MOCAPeds questions (burned, usable as-is), read-only, HTML to text, `--limit N` | `ItemBank:Source = "sqlserver"` returns the same `Item` contract; Active = real set, Removed + Replaced = test sample; unmappable questions listed, never dropped; unseen images route to a person | Built; live read 2026-12-07 (no AI calls) |
+| 7b | Citation extraction from each question's references (PubMed ids, DOIs, URLs, source type), by code | Coverage report per question, no network calls | |
+| 7c | Library intake: fetch PubMed abstracts, PMC open-access text and public pages for cited sources, with authority level and provenance; curator tasks for the rest | Fetched sources are labelled uncurated; claims resting only on them go to a person | |
+| 7d | Pilot on the test sample (Removed + Replaced) against `QuestionRevisionTxn.RevisionReason` | First real catch-rate estimate | |
 
 Order: exam items first (steps 1-4), then comments (step 5).
 
@@ -222,3 +225,19 @@ Notes
   anything runs. Live 2026-12-07: smoke-test and web UI spans arrived in New Relic (US) as
   `patient-harm` and `patient-harm-web`; the reviewer_b proxy 504 showed as error.type only, with
   no message. Not yet: New Relic dashboards and alerts.
+- Step 7a (SQL Server item source): `services/mocapeds_item_service.py` maps MOCAPeds `Question`,
+  `Choice`, `Reference` and `QuestionResource` rows to the same `Item` (id `MOCAPEDS-<QuestionID>`,
+  category from `ExamDomain`), SELECT-only through `sqlserver_service`. `utils/html_text.py` turns
+  the HTML into the text both models and code checks see: table rows on one line with ` | `
+  between cells, `<sup>` as `^` (mg/m^2), character codes decoded, images as `[image not shown]`.
+  `Item` gained `citations` (the item's own references as cited; step 7c turns them into library
+  documents), `unseen_media` (images and videos no model can see; routing sends the item to a
+  person) and `source` (provenance). `ItemBank:SqlServer:Set` picks `active` (QuestionStateType 1,
+  the real set) or `test` (Removed + Replaced, the test sample); test-security quiz domains are
+  excluded. A question that is not exactly single-keyed is listed as skipped with its reason.
+  `--limit N` takes the first N items (no cost cap, at the user's request). Live read 2026-12-07,
+  no AI calls: 13,752 active items (1 skipped: a QuestionID -1 placeholder with no key) in about
+  60 s, 634 with unseen images or videos, 1,368 stems with tables; 1,390 test items (the 2
+  two-key questions skipped). Code checks ran on every item without error; the dose parser also
+  picks up lab values (e.g. "11.1 g/dL") as unchecked doses, which add a note but never a route.
+  Until the library has real sources (7b, 7c), real items' claims will mostly be `not_found`.

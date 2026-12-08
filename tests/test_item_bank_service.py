@@ -1,4 +1,4 @@
-"""The item source switch: JSON works, SQL Server and bad data fail loudly, never silently empty."""
+"""The item source switch: JSON works; an unreadable SQL Server or bad data fails loudly, never silently empty."""
 
 import json
 
@@ -15,8 +15,8 @@ def test_json_source_loads_synthetic_items():
 
 
 def test_sqlserver_source_is_not_silently_empty(set_config):
-    set_config({"ItemBank": {"Source": "sqlserver"}})
-    with pytest.raises(ItemSourceError, match="not built yet"):
+    set_config({"ItemBank": {"Source": "sqlserver"}})  # no Database* settings in the test config
+    with pytest.raises(ItemSourceError, match="DatabaseServer"):
         item_bank_service.load_items()
 
 

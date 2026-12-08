@@ -1,13 +1,12 @@
-"""Where exam items come from. Today: the synthetic JSON file. Later: the SQL Server item bank.
+"""Where exam items come from: the synthetic JSON file or the MOCAPeds item bank in SQL Server.
 
-Everything downstream consumes schemas.item_schema.Item and never knows the source, so adding
-SQL Server means writing one function that maps rows to Item. Which source is used is a config
-switch (ItemBank:Source), not a code change.
+Everything downstream consumes schemas.item_schema.Item and never knows the source. Which source
+is used is a config switch (ItemBank:Source), not a code change. The SQL Server mapping lives in
+services/mocapeds_item_service.py (step 7a).
 
-The SQL Server source is deliberately not implemented yet: the item bank's tables, the
-read-only account and the exam-security review are open questions in the plan. Selecting it
-fails loudly instead of returning an empty list, because "no items" would look like
-"nothing to review".
+No source returns "no items" for a failure, because that would look like "nothing to review": an
+unreadable source raises ItemSourceError, and items that could not be mapped are returned as
+`skipped` with a reason and logged, never dropped silently.
 """
 
 import json
@@ -45,27 +44,62 @@ def _load_json(path: Path) -> list[Item]:
     return items
 
 
-def _load_sqlserver() -> list[Item]:
-    raise ItemSourceError(
-        "ItemBank:Source 'sqlserver' is not built yet (see docs/build-plan.md). "
-        "Use 'json' for synthetic data.")
-
-
-def load_items() -> list[Item]:
+def _source() -> str:
     source = str(config.get("ItemBank:Source", JSON_SOURCE)).strip().lower()
-    if source == JSON_SOURCE:
-        path = config.resolve_path(config.get("ItemBank:ItemsPath", DEFAULT_ITEMS_PATH))
-        items = _load_json(path)
-    elif source == SQLSERVER_SOURCE:
-        items = _load_sqlserver()
-    else:
+    if source not in (JSON_SOURCE, SQLSERVER_SOURCE):
         raise ItemSourceError("ItemBank:Source must be 'json' or 'sqlserver', got %r" % source)
+    return source
+
+
+def _json_items() -> list[Item]:
+    return _load_json(config.resolve_path(config.get("ItemBank:ItemsPath", DEFAULT_ITEMS_PATH)))
+
+
+def _log_skipped(skipped: list[tuple[str, str]]) -> None:
+    for item_id, reason in skipped:
+        logger.warning("item %s skipped: %s", item_id, reason)
+
+
+def load(limit: int | None = None) -> tuple[list[Item], list[tuple[str, str]]]:
+    """(items, skipped): every item of the configured source and set, or the first `limit`."""
+    source = _source()
+    if source == JSON_SOURCE:
+        items, skipped = _json_items(), []
+        items = items[:limit] if limit else items
+    else:
+        from services import mocapeds_item_service
+
+        try:
+            items, skipped = mocapeds_item_service.load(limit)
+        except mocapeds_item_service.ItemBankReadError as exc:
+            raise ItemSourceError(str(exc)) from exc
+    _log_skipped(skipped)
     logger.info("Loaded %d items from %s source", len(items), source)
-    return items
+    return items, skipped
+
+
+def load_items(limit: int | None = None) -> list[Item]:
+    return load(limit)[0]
+
+
+def get_items(item_ids: list[str]) -> list[Item]:
+    """The named items in the order given. Any id that is unknown or cannot be mapped stops the
+    command (ItemSourceError) with every reason, rather than reviewing a partial list."""
+    if _source() == JSON_SOURCE:
+        by_id = {i.id: i for i in _json_items()}
+        missing = [(i, "not found") for i in item_ids if i not in by_id]
+        found = [by_id[i] for i in item_ids if i in by_id]
+    else:
+        from services import mocapeds_item_service
+
+        try:
+            found, missing = mocapeds_item_service.fetch(item_ids)
+        except mocapeds_item_service.ItemBankReadError as exc:
+            raise ItemSourceError(str(exc)) from exc
+    if missing:
+        raise ItemSourceError("; ".join("Item %s %s" % (i, why) for i, why in missing))
+    return found
 
 
 def get_item(item_id: str) -> Item:
-    for item in load_items():
-        if item.id == item_id:
-            return item
-    raise ItemSourceError("Item %s not found" % item_id)
+    return get_items([item_id])[0]

@@ -68,11 +68,15 @@
     },
 
     "ItemBank": {
-        // "json" (synthetic data) or "sqlserver" (not built yet).
+        // "json" (synthetic data) or "sqlserver" (the MOCAPeds item bank, read-only, via the Database* settings).
         "Source": "json",
         "ItemsPath": "data/raw/synthetic/items.json",
         "SqlServer": {
-            "ConnectionString": "XXXX"
+            "Schema": "MOCAPeds",
+            // "active" = the real set (Active questions); "test" = Removed + Replaced questions (the test sample).
+            "Set": "active",
+            // Exam domains to leave out (SQL LIKE patterns): the test-security quizzes are not clinical items.
+            "ExcludeDomainsLike": ["%TestSecurity%"]
         }
     },
     "Library": {

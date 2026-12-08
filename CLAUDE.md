@@ -56,5 +56,8 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
 - Reviewer web UI (`src/api/`, `python src/main_harm_review_web.py`): shows the stored record and
   records decisions through `decision_service` only; no JavaScript, no CORS, binds to 127.0.0.1
   until ABP sign-in. FastAPI stays at 0.141.1 while the Azure exporter pins opentelemetry 1.38.
-- Items come from `services/item_bank_service.py` (`ItemBank:Source`: `json` now, `sqlserver` in step 7).
+- Items come from `services/item_bank_service.py` (`ItemBank:Source`: `json` synthetic, or `sqlserver` =
+  MOCAPeds via `services/mocapeds_item_service.py`, read-only). MOCAPeds questions are burned, so they may be
+  reviewed as-is, but real item text still never goes into the repo; tests use invented rows.
+  `ItemBank:SqlServer:Set`: `active` (real set) or `test` (Removed + Replaced, the test sample).
 - Claude writes the code and explains each step. Stop after each step for review.

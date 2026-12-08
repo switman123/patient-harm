@@ -38,7 +38,8 @@ patient-harm/
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)
 │   ├── schemas/               Pydantic contracts: item, claim, judgement, review, reviewer, library, comment, evaluation, decision
-│   ├── services/              external I/O: item_bank_service (JSON now, SQL Server later),
+│   ├── services/              external I/O: item_bank_service (JSON or SQL Server, by config),
+│   │                          mocapeds_item_service (MOCAPeds questions -> Item, read-only),
 │   │                          rubric_service (reads configs/rubric.json), library_service,
 │   │                          web_search_service (the only Tavily import; trusted domains, page copies),
 │   │                          telemetry_otel_service (the metadata-only span sink both use),
@@ -53,6 +54,7 @@ patient-harm/
 │   │                          03_blind_answer.md, 04_harm_review.md
 │   └── utils/
 │       ├── config_loader.py   the `config` singleton; the only reader of CONFIG_DIR
+│       ├── html_text.py       item bank HTML -> the text models and code checks review (tables, units)
 │       ├── llm_clients.py     the ONLY app-facing model entry point; provider per agent
 │       ├── litellm_client.py  second-vendor reviewer via abp-ai-client and the LiteLLM proxy
 │       ├── llm_errors.py      LLMConfigError, ModelRefusal, ModelOutputError

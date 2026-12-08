@@ -28,6 +28,7 @@ If pip fails with certificate errors, retry with `CONDA_SSL_VERIFY=truststore` /
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py evaluate-items --all      # LIVE: run and score against ground truth
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py evaluate-items --reviews reports/evaluations/<run>/reviews.json --reroute   # OFFLINE rescore
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py review-items --all       # LIVE: checks, claims, judging, routing
+    conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py review-items --limit 5   # LIVE: the first 5 items of the source
     conda run -n patient-harm --no-capture-output python src/mcp_servers/library_server.py              # evidence library over MCP (stdio)
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py db-setup                # telemetry, results and decision tables
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py review-queue            # stored reviews waiting for a person
