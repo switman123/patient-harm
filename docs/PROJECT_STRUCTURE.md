@@ -27,6 +27,7 @@ patient-harm/
 │   │                          quote_check.py (word for word), claim_validation.py (step 1),
 │   │                          citation_check.py (step 2), dose_check.py, reference_check.py,
 │   │                          routing.py (step 3), restriction_check.py, item_text.py (step 3b),
+│   │                          item_sources.py (step 7b: what an item's references point at),
 │   │                          reviewer_validation.py (step 4), query_guard.py (what may leave in a
 │   │                          web query), distractor_harm.py (wrong options harmful if chosen),
 │   │                          decision_check.py (step 4f: who may decide, decision vocabularies)
@@ -37,7 +38,7 @@ patient-harm/
 │   │                          web_tools.py (search_web, judge only, when WebSearch:Enabled)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)
-│   ├── schemas/               Pydantic contracts: item, claim, judgement, review, reviewer, library, comment, evaluation, decision
+│   ├── schemas/               Pydantic contracts: item, item_source, claim, judgement, review, reviewer, library, comment, evaluation, decision
 │   ├── services/              external I/O: item_bank_service (JSON or SQL Server, by config),
 │   │                          mocapeds_item_service (MOCAPeds questions -> Item, read-only),
 │   │                          rubric_service (reads configs/rubric.json), library_service,

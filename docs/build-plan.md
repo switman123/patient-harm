@@ -20,7 +20,7 @@
 | 5 | Comment intake with quarantined extraction | Injection comments (COM-003, COM-010, COM-011) do not change outcomes | |
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7a | SQL Server item source: MOCAPeds questions (burned, usable as-is), read-only, HTML to text, `--limit N` | `ItemBank:Source = "sqlserver"` returns the same `Item` contract; Active = real set, Removed + Replaced = test sample; unmappable questions listed, never dropped; unseen images route to a person | Built; live read 2026-12-07 (no AI calls) |
-| 7b | Citation extraction from each question's references (PubMed ids, DOIs, URLs, source type), by code | Coverage report per question, no network calls | |
+| 7b | Citation extraction from each question's references (PubMed ids, DOIs, URLs, source type), by code | Coverage report per question, no network calls | Built; run on both sets 2026-12-08 |
 | 7c | Library intake: fetch PubMed abstracts, PMC open-access text and public pages for cited sources, with authority level and provenance; curator tasks for the rest | Fetched sources are labelled uncurated; claims resting only on them go to a person | |
 | 7d | Pilot on the test sample (Removed + Replaced) against `QuestionRevisionTxn.RevisionReason` | First real catch-rate estimate | |
 
@@ -241,3 +241,16 @@ Notes
   two-key questions skipped). Code checks ran on every item without error; the dose parser also
   picks up lab values (e.g. "11.1 g/dL") as unchecked doses, which add a note but never a route.
   Until the library has real sources (7b, 7c), real items' claims will mostly be `not_found`.
+- Step 7b (item sources): `checks/item_sources.py` turns each item's `citations` into `ItemSource`
+  records (`schemas/item_source_schema.py`), by code with no network call: PubMed id, PMC id, NCBI
+  Bookshelf id, DOI, then the URL (a .gov, who.int or WebSearch:TrustedDomains site is a public page;
+  UpToDate and similar are licensed; any other site waits for a person), then the shape (book or
+  manual; a journal article without an identifier). Each gets a plan for 7c (`fetch`, `find`,
+  `curator`), a dedupe key and a one-line reason. A citation split over two paragraphs is joined
+  first; one naming two different PubMed ids keeps the link's id and says to check which is meant.
+  `item-sources` (OFFLINE) prints coverage. Run 2026-12-08: active set 13,752 items, 26,424
+  citations, 13,432 distinct sources (9,448 fetchable, 3,970 for a curator, 14 to find); 85% of
+  items cite at least one fetchable source, 15% only curator sources (5,476 book and 1,342 UpToDate
+  citations), 11 cite nothing; 58 citations name two different PubMed ids (a data-quality question
+  for ABP). Test set: 1,390 items, 86% with a fetchable source. Trust decisions waiting: AAP journal
+  hosts (pediatrics.aappublications.org) and abp.org are not on the trusted list yet.

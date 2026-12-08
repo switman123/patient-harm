@@ -181,6 +181,42 @@ def _items(args):
     return item_bank_service.load_items(limit=getattr(args, "limit", None))
 
 
+def cmd_item_sources(args) -> int:
+    """OFFLINE: what each item's own references point at and whether step 7c could fetch it."""
+    import json
+
+    from checks import item_sources
+
+    report = item_sources.coverage(_items(args))
+    per_item = report.pop("per_item")
+    if args.json:
+        print(json.dumps({"summary": report, "items": {k: [s.model_dump() for s in v] for k, v in per_item.items()}},
+                         indent=2))
+        return 0
+    if args.verbose:
+        for item_id, sources in per_item.items():
+            print("%s" % item_id)
+            for s in sources:
+                print("  %-7s %-15s %s" % (s.plan, s.kind, s.why))
+            if not sources:
+                print("  (no citations)")
+    n = report["items"] or 1
+    print("items: %d   citations: %d   distinct sources: %d" % (report["items"], report["citations"],
+                                                               report["distinct_sources"]))
+    print("citations by plan: %s" % ", ".join("%s=%d" % kv for kv in sorted(report["by_plan"].items())))
+    print("distinct sources by plan: %s" % ", ".join("%s=%d" % kv for kv in sorted(report["distinct_by_plan"].items())))
+    print("citations by kind: %s" % ", ".join("%s=%d" % kv for kv in report["by_kind"].items()))
+    print("items with at least one fetchable source: %d (%.0f%%)" % (
+        report["items_with_a_fetchable_source"], 100.0 * report["items_with_a_fetchable_source"] / n))
+    print("items whose sources all need a curator: %d (%.0f%%)" % (
+        report["items_only_curator"], 100.0 * report["items_only_curator"] / n))
+    print("items without citations: %d" % report["items_without_citations"])
+    print("curator sources by site or kind: %s" % ", ".join("%s=%d" % kv for kv in report["top_curator_sources"]))
+    if report["most_cited_sources"]:
+        print("most cited: %s" % ", ".join("%s (%d items)" % kv for kv in report["most_cited_sources"]))
+    return 0
+
+
 def cmd_check_doses(args) -> int:
     """OFFLINE: dose, unit and reference checks by code only. No model is called."""
     from checks import dose_check, reference_check, restriction_check
@@ -608,6 +644,14 @@ def main(argv: list[str] | None = None) -> int:
     doses.add_argument("--all", action="store_true", help="every item from the configured source")
     doses.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
     doses.set_defaults(func=cmd_check_doses)
+    sources = sub.add_parser("item-sources", help="OFFLINE: classify each item's own references (PubMed, DOI, "
+                                                  "book, licensed...) and report what step 7c could fetch")
+    sources.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
+    sources.add_argument("--all", action="store_true", help="every item from the configured source")
+    sources.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
+    sources.add_argument("--verbose", action="store_true", help="also list every item's sources")
+    sources.add_argument("--json", action="store_true", help="print the report and every source as JSON")
+    sources.set_defaults(func=cmd_item_sources)
     sub.add_parser("library-status", help="OFFLINE: library documents, status and review dates"
                    ).set_defaults(func=cmd_library_status)
     sweep = sub.add_parser("library-currency-sweep", help="LIVE (Tavily): look for newer versions of library "
@@ -661,7 +705,7 @@ def main(argv: list[str] | None = None) -> int:
     dec.set_defaults(func=cmd_record_decision)
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
-    needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items")
+    needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items", "item-sources")
     if args.command == "evaluate-items" and not args.reviews:
         needs_items += ("evaluate-items",)
     if args.command in needs_items:
