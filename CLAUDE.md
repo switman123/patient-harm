@@ -59,7 +59,8 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
 - Library intake (`pipelines/pipeline_library_intake.py`): only `services/ncbi_service.py` calls NCBI
   E-utilities (tool `abp-reference-checker`, contact and optional key from `NCBI:*`), sending identifiers
   only, never item text. Fetched sources are stored uncurated (authority 6) in `[PatientHarm].[SourceDocument]`;
-  a claim resting only on uncurated sources goes to a person.
+  a claim resting only on uncurated sources goes to a person. With `Library:UseFetchedSources` the judge
+  sees an item's own fetched references (step 7c-2), checked word for word like library documents.
 - Items come from `services/item_bank_service.py` (`ItemBank:Source`: `json` synthetic, or `sqlserver` =
   MOCAPeds via `services/mocapeds_item_service.py`, read-only). MOCAPeds questions are burned, so they may be
   reviewed as-is, but real item text still never goes into the repo; tests use invented rows.

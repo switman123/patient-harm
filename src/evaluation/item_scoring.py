@@ -100,7 +100,7 @@ def reroute(review: ItemReview) -> ItemReview:
 
     item = item_bank_service.get_item(review.item_id)
     return routing.review_item(item, review.claim_set, review.judgements, dose_check.check_item(item),
-                               reference_check.check_item(item), restriction_check.check_item(item),
+                               reference_check.check_item(item, review.item_sources), restriction_check.check_item(item),
                                review.unchecked_claims, review.blind_answers,
                                review.reviewer_reports if review.reviewer_reports else None)
 

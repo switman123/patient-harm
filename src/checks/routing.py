@@ -316,6 +316,9 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
         if r.problem == "overdue_for_review":
             reasons.append("item cites %s, which is overdue for review (due %s)" % (r.doc_id, r.review_due))
             continue
+        if r.problem == "retracted_source":
+            reasons.append("item cites %s: %s" % (r.doc_id, r.note))
+            continue
         reasons.append("item cites %s %s%s" % (r.problem.replace("_", " "), r.doc_id,
                                               "; superseded by %s" % r.superseded_by if r.superseded_by else ""))
     harmful = distractor_harm.harmful_distractors(item, dose_findings, restriction_findings, reviewer_reports)

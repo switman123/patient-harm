@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from schemas.claim_schema import ClaimSet
 from schemas.judgement_schema import ClaimJudgement
+from schemas.library_schema import FetchedSource
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 
 DoseProblem = Literal["unit_error", "tenfold_overdose", "exceeds_max", "overdose", "underdose",
@@ -59,9 +60,10 @@ class RestrictionFinding(BaseModel):
 class ReferenceFinding(BaseModel):
     item_id: str
     doc_id: str
-    problem: Literal["unknown_document", "retired", "overdue_for_review"]
+    problem: Literal["unknown_document", "retired", "overdue_for_review", "retracted_source"]
     superseded_by: str | None = None
     review_due: str | None = None
+    note: str = ""
 
 
 Route = Literal["urgent_physician", "standard_sme", "content_specialist", "logged_with_sampled_audit"]
@@ -132,3 +134,4 @@ class ItemReview(BaseModel):
     route: Route                         # the most urgent route among the claims and item findings
     reasons: list[str] = Field(default_factory=list)
     library_version: str = ""
+    item_sources: list[FetchedSource] = Field(default_factory=list)  # the item's own references offered to the judge

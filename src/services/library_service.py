@@ -87,6 +87,11 @@ def _terms(text: str) -> set[str]:
     return {_stem(t) for t in re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower()) if t not in _STOPWORDS}
 
 
+def terms(text: str) -> set[str]:
+    """The search terms of `text` (lower case, stopwords dropped, crude suffix folding)."""
+    return _terms(text)
+
+
 def overlap(text: str, doc: LibraryDocument, ignore: frozenset = frozenset()) -> int:
     """How many distinct terms `text` shares with a document (no drug bonus), minus `ignore` and numbers."""
     shared = _terms(text) & _terms(" ".join([doc.text, doc.source, " ".join(doc.topics)]))

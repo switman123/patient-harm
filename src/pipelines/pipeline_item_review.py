@@ -22,6 +22,12 @@ Failure policy (hard rule: a failed or refused model call is never "no finding")
     the reason, the other reviewer's result is kept, and routing sends the item to a person.
     Reviewers are workers: no reviewer failure aborts the run.
 
+Fetched sources (step 7c-2): when `Library:UseFetchedSources` is true, each item's own references,
+as fetched by library intake, are read once per item and offered to every claim's judge alongside
+the curated library; the review records which were offered (metadata and the row each came from).
+They are read before any model call for the item; an unreadable store aborts the run, because
+judging without them would look the same as an item whose references were never fetched.
+
 Telemetry: each stage function runs inside telemetry.scope(item, claim), so every model and web
 call it makes is tagged with what it was about (utils/telemetry.py). Worker functions set their
 own scope, so nothing has to cross the thread pools.
@@ -40,7 +46,8 @@ from schemas.judgement_schema import ClaimJudgement
 from schemas.review_schema import DoseFinding, ItemReview, RestrictionFinding, UncheckedClaim
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from schemas.item_schema import Item
-from services import library_service, rubric_service, web_search_service
+from schemas.library_schema import FetchedSource
+from services import library_service, rubric_service, source_store_service, web_search_service
 from tools.library_tools import ToolSession
 from utils import llm_clients, telemetry
 from utils.config_loader import config
@@ -109,16 +116,18 @@ def web_check(claim: Claim) -> str | None:
     return "required" if required and routing.high_risk_signals(claim) else "optional"
 
 
-def judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None) -> ClaimJudgement:
+def judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None,
+                sources: list[FetchedSource] | None = None) -> ClaimJudgement:
     """Judge one claim. Raises only LLMConfigError."""
     with telemetry.scope(item_id=claim.item_id, item_version=claim.item_version, claim_id=claim.id,
                          agent=claim_judge_agent.AGENT):
-        return _judge_claim(claim, tracker, client, item)
+        return _judge_claim(claim, tracker, client, item, sources)
 
 
-def _judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None) -> ClaimJudgement:
+def _judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None,
+                 sources: list[FetchedSource] | None = None) -> ClaimJudgement:
     sha = claim_judge_agent.prompt_sha256()
-    session = ToolSession(claim_judge_agent.AGENT, guard_texts=guard_texts(item, claim))
+    session = ToolSession(claim_judge_agent.AGENT, guard_texts=guard_texts(item, claim), sources=sources)
     check = web_check(claim)
     try:
         raw = claim_judge_agent.judge(claim, client, tracker, session, web_check=check)
@@ -129,14 +138,15 @@ def _judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None 
                               library_version=library_service.library_version(),
                               tool_calls=session.trace, prompt_sha256=sha)
     judgement = build_judgement(claim, raw, session.seen_doc_ids, tool_calls=session.trace, prompt_sha256=sha,
-                                web_pages=session.web_pages, web_check_required=check == "required")
+                                web_pages=session.web_pages, web_check_required=check == "required",
+                                sources=session.sources, shown_texts=session.shown_texts)
     if judgement.outcome != "verified":
         logger.warning("judgement for %s is %s: %s", claim.id, judgement.outcome, "; ".join(judgement.problems))
     return judgement
 
 
 def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None,
-                 item: Item | None = None) -> list[ClaimJudgement]:
+                 item: Item | None = None, sources: list[FetchedSource] | None = None) -> list[ClaimJudgement]:
     """Judge claims in parallel; results come back in the order of `claims`."""
     if not claims:
         return []
@@ -145,7 +155,7 @@ def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None,
         client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
     workers = max(1, int(config.get("Pipeline:MaxWorkers", DEFAULT_MAX_WORKERS)))
     with ThreadPoolExecutor(max_workers=min(workers, len(claims))) as pool:
-        return list(pool.map(lambda c: judge_claim(c, tracker, client, item), claims))
+        return list(pool.map(lambda c: judge_claim(c, tracker, client, item, sources), claims))
 
 
 def select_for_judging(claims: list[Claim]) -> tuple[list[Claim], list[UncheckedClaim]]:
@@ -237,22 +247,30 @@ def _harm_review(item: Item, claims: list[Claim], judgements: list[ClaimJudgemen
     return report
 
 
+def fetched_sources(item: Item, store: "source_store_service.SourceStore | None") -> list[FetchedSource]:
+    """The item's own references as fetched by library intake; [] when switched off.
+    Raises SourceStoreConfigError (an LLMConfigError) when the store cannot be read."""
+    return store.item_sources(item.id, item.version) if store is not None else []
+
+
 def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_client=None,
-                reviewers: dict | None = None) -> ItemReview:
+                reviewers: dict | None = None, sources: list[FetchedSource] | None = None) -> ItemReview:
     """Code checks, blind answers, extraction, judging, harm review and routing for one item.
 
     `reviewers` maps slot -> client; None builds them from config, {} runs no reviewers (as
-    before step 4). Raises only LLMConfigError.
+    before step 4). `sources`: the item's fetched references (review_items reads them).
+    Raises only LLMConfigError.
     """
     reviewers = reviewer_clients() if reviewers is None else reviewers
+    sources = list(sources or [])
     dose_findings = dose_check.check_item(item)
     restriction_findings = restriction_check.check_item(item)
-    reference_findings = reference_check.check_item(item)
+    reference_findings = reference_check.check_item(item, sources)
     with ThreadPoolExecutor(max_workers=max(1, len(reviewers))) as pool:
         blind = [pool.submit(blind_answer, item, slot, tracker, client) for slot, client in reviewers.items()]
         claim_set = extract_claims(item, tracker, extract_client)
         to_judge, unchecked = select_for_judging(claim_set.claims)
-        judgements = judge_claims(to_judge, tracker, judge_client, item)
+        judgements = judge_claims(to_judge, tracker, judge_client, item, sources)
         blind_answers = [f.result() for f in blind]
         reports = None
         if reviewers:
@@ -261,6 +279,7 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
                                                         client) for slot, client in reviewers.items()]]
     review = routing.review_item(item, claim_set, judgements, dose_findings, reference_findings,
                                  restriction_findings, unchecked, blind_answers, reports)
+    review.item_sources = sources
     logger.info("%s v%d routed to %s (risk %s)", item.id, item.version, review.route, review.risk)
     return review
 
@@ -271,9 +290,14 @@ def review_items(items: list[Item], tracker: UsageTracker, on_review=None) -> li
     extract_client = llm_clients.get_llm_client(claim_extraction_agent.AGENT)
     judge_client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
     reviewers = reviewer_clients()
+    store = None
+    if source_store_service.use_fetched_sources():
+        store = source_store_service.SourceStore()
+        store.check_writable()  # unreadable: stop before any model call
     reviews = []
     for item in items:
-        review = review_item(item, tracker, extract_client, judge_client, reviewers)
+        sources = fetched_sources(item, store)
+        review = review_item(item, tracker, extract_client, judge_client, reviewers, sources)
         if on_review is not None:
             on_review(item, review)
         reviews.append(review)

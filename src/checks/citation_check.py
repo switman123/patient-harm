@@ -13,6 +13,16 @@ Any failure keeps the judge's answer but marks the judgement needs_review, so a 
 A citation of a document past its review date is valid but cannot make a judgement verified:
 stale evidence may raise a flag (its status still routes the claim) but never settles one.
 
+The judge may also cite the item's own references as fetched by library intake (step 7c-2), by
+their key (pmid:N, pmc:PMCN, doi:..., url:...). They are checked the same way, but only against
+the text of the source the judge's tools actually showed it (passages or the opened document,
+ToolSession.shown_texts), not the whole SourceDocument row. They are uncurated (authority level 6), so:
+  - a status other than not_found that rests only on uncurated sources is never verified: a
+    person confirms it against curated guidance;
+  - citing a source PubMed marks as retracted, or a search match not yet confirmed as the cited
+    article, is valid as a quote but always sends the claim to a person.
+They count as current (not retired) for the status rules.
+
 Currency flags (web search) are checked the same way: the URL must be a page search_web returned
 in this session, from a trusted domain, and the quote must be in that page word for word. A
 flag never changes the status. Any flag, checked or not, makes the judgement needs_review: a
@@ -30,11 +40,29 @@ from pydantic import ValidationError
 from checks.quote_check import quote_in_text
 from schemas.claim_schema import Claim
 from schemas.judgement_schema import CitationResult, ClaimJudgement, CurrencyFlagResult, JudgeOutput
+from schemas.library_schema import FetchedSource
 from services import library_service, web_search_service
 from tools.web_tools import SEARCH_WEB
 
 
-def _check_citation(doc_id: str, quote: str, seen_doc_ids: set[str]) -> CitationResult:
+def _check_source(src: FetchedSource, quote: str, seen_doc_ids: set[str], shown: list[str] | None) -> CitationResult:
+    base = dict(doc_id=src.key, quote=quote, doc_status="uncurated", source=src.label(),
+                authority_level=src.authority_level, curation_status=src.curation_status,
+                source_document_id=src.source_document_id or "", text_sha256=src.text_sha256 or "")
+    if src.key not in seen_doc_ids:
+        return CitationResult(ok=False, reason="%s was never returned by the judge's tools" % src.key, **base)
+    if not any(quote_in_text(quote, t) for t in (shown if shown is not None else [src.text])):
+        return CitationResult(ok=False, reason="quote is not word for word in the text of %s the judge was shown"
+                              % src.key, **base)
+    return CitationResult(ok=True, **base)
+
+
+def _check_citation(doc_id: str, quote: str, seen_doc_ids: set[str],
+                    sources: dict[str, FetchedSource] | None = None,
+                    shown_texts: dict[str, list[str]] | None = None) -> CitationResult:
+    if sources and doc_id in sources:
+        shown = shown_texts.get(doc_id, []) if shown_texts is not None else None
+        return _check_source(sources[doc_id], quote, seen_doc_ids, shown)
     doc = library_service.get_document(doc_id)
     if doc is None:
         return CitationResult(doc_id=doc_id, quote=quote, ok=False, reason="no library document %s" % doc_id)
@@ -45,7 +73,8 @@ def _check_citation(doc_id: str, quote: str, seen_doc_ids: set[str]) -> Citation
         return CitationResult(doc_id=doc_id, quote=quote, ok=False, doc_status=doc.status,
                               reason="quote is not in %s word for word" % doc_id)
     return CitationResult(doc_id=doc_id, quote=quote, ok=True, doc_status=doc.status,
-                          overdue=library_service.is_overdue(doc))
+                          overdue=library_service.is_overdue(doc), source=doc.source,
+                          authority_level=doc.authority_level, curation_status="curated")
 
 
 def _check_flag(url: str, quote: str, note: str, web_pages: dict[str, dict]) -> CurrencyFlagResult:
@@ -92,9 +121,30 @@ def _status_problems(status: str, citations: list[CitationResult]) -> list[str]:
     return []
 
 
+def source_problems(status: str, citations: list[CitationResult], sources: dict[str, FetchedSource]) -> list[str]:
+    """Why a judgement citing fetched (uncurated) sources cannot be verified."""
+    problems = []
+    for i, c in enumerate(citations):
+        src = sources.get(c.doc_id) if c.ok and c.curation_status == "uncurated" else None
+        if src is not None and src.retracted:
+            problems.append("citation %d: %s: %s; it cannot support or settle a claim" % (i, c.doc_id, src.retracted))
+        if src is not None and src.unconfirmed:
+            problems.append("citation %d: %s was matched by a PubMed search and is not yet confirmed as the cited "
+                            "article" % (i, c.doc_id))
+    valid = [c for c in citations if c.ok]
+    if status != "not_found" and valid and all(c.curation_status == "uncurated" for c in valid):
+        problems.append("%s rests only on uncurated sources (%s); a person must confirm it against curated guidance"
+                        % (status, ", ".join(sorted({c.doc_id for c in valid}))))
+    return problems
+
+
 def build_judgement(claim: Claim, raw_output, seen_doc_ids: set[str], *, tool_calls=None,
                     prompt_sha256: str = "", web_pages: dict[str, dict] | None = None,
-                    web_check_required: bool = False) -> ClaimJudgement:
+                    web_check_required: bool = False,
+                    sources: dict[str, FetchedSource] | None = None,
+                    shown_texts: dict[str, list[str]] | None = None) -> ClaimJudgement:
+    """`shown_texts`: what of each fetched source the judge was shown (ToolSession.shown_texts); a quote
+    from a source must be in it. None (offline checks only) means the source's whole text."""
     base = dict(claim_id=claim.id, item_id=claim.item_id, library_version=library_service.library_version(),
                 tool_calls=list(tool_calls or []), prompt_sha256=prompt_sha256)
     try:
@@ -103,12 +153,14 @@ def build_judgement(claim: Claim, raw_output, seen_doc_ids: set[str], *, tool_ca
         return ClaimJudgement(outcome="failed", problems=["judge output has a bad shape: %s" % exc.errors()[0]["msg"]],
                               **base)
 
-    citations = [_check_citation(c.doc_id, c.quote, seen_doc_ids) for c in output.citations]
+    sources = sources or {}
+    citations = [_check_citation(c.doc_id, c.quote, seen_doc_ids, sources, shown_texts) for c in output.citations]
     problems = ["citation %d: %s" % (i, c.reason) for i, c in enumerate(citations) if not c.ok]
     problems += ["citation %d: %s is overdue for review (due %s); it cannot settle the claim"
                  % (i, c.doc_id, library_service.get_document(c.doc_id).review_due)
                  for i, c in enumerate(citations) if c.ok and c.overdue]
     problems += _status_problems(output.status, citations)
+    problems += source_problems(output.status, citations, sources)
     flags = [_check_flag(f.url, f.quote, f.note, web_pages or {}) for f in output.currency_flags]
     for i, f in enumerate(flags):
         if f.ok:

@@ -5,6 +5,9 @@ ClaimJudgement is what code builds after checking every citation word for word a
 library document it names. The model's evidence status is kept as it said it, but a judgement
 only counts as `verified` when every check passes; otherwise a person reviews it.
 
+The judge may also cite the item's own references as fetched by library intake (step 7c). They
+are uncurated; a status resting only on them is never verified (checks/citation_check.py).
+
 Currency flags are the only use of the web: a passage from a trusted site suggesting the library's
 guidance on the claim may be outdated or contradicted. They never change the status or count as a
 citation; code checks each one against the page the judge's search returned, and a flag sends the
@@ -50,8 +53,13 @@ class CitationResult(BaseModel):
     quote: str
     ok: bool
     reason: str = ""
-    doc_status: str = ""  # active | reaffirmed | retired, when the document exists
+    doc_status: str = ""  # active | reaffirmed | retired (curated library) or uncurated (fetched source)
     overdue: bool = False  # a current document past its review_due date
+    source: str = ""  # who published it, for people and the harm reviewers
+    authority_level: int | None = None  # rubric authority_levels; 6 for every uncurated source
+    curation_status: str = ""  # curated (the library) or uncurated (fetched by library intake, step 7c)
+    source_document_id: str = ""  # SourceDocument row the quote was checked against (fetched sources)
+    text_sha256: str = ""  # that row's text, so the check can be repeated
 
 
 class CurrencyFlagResult(BaseModel):

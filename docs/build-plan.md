@@ -22,7 +22,7 @@
 | 7a | SQL Server item source: MOCAPeds questions (burned, usable as-is), read-only, HTML to text, `--limit N` | `ItemBank:Source = "sqlserver"` returns the same `Item` contract; Active = real set, Removed + Replaced = test sample; unmappable questions listed, never dropped; unseen images route to a person | Built; live read 2026-12-07 (no AI calls) |
 | 7b | Citation extraction from each question's references (PubMed ids, DOIs, URLs, source type), by code | Coverage report per question, no network calls | Built; run on both sets 2026-12-08 |
 | 7c-1 | Library intake: fetch PubMed abstracts, PMC open-access text, PubMed search matches and public pages for cited sources, stored uncurated with provenance | Every fetch is recorded (ok, partial, not_found, failed) with its request, sha256 and license; re-runs skip what is done | Built; live on 20 test items 2026-12-08 |
-| 7c-2 | The judge searches and cites fetched sources | Claims resting only on uncurated sources go to a person | |
+| 7c-2 | The judge searches and cites the item's own fetched references alongside the curated library | Claims resting only on uncurated sources, or citing a retracted or unconfirmed one, go to a person; an item citing a retracted article goes to a person | Built; live on one test item 2026-12-09 |
 | 7d | Pilot on the test sample (Removed + Replaced) against `QuestionRevisionTxn.RevisionReason` | First real catch-rate estimate | |
 
 Order: exam items first (steps 1-4), then comments (step 5).
@@ -279,3 +279,25 @@ Notes
   NCBI batches run one after another and a failed batch loses only its own ids; two cited sources
   that are the same article or page (same PMID, PMC id or address) are each stored, the later ones
   with SameSourceAs naming the first within the run. The 20 test items were refetched under these rules.
+- Step 7c-2 (judging with fetched sources): with `Library:UseFetchedSources` true, `review-items`,
+  `evaluate-items` and `judge-claims` read each item's own references from its latest intake run
+  (`SourceStore.item_sources`: the citation and its source's latest SourceDocument row) once per
+  item, before any model call for it; an unreadable store stops the run. Each claim's judge sees
+  them through the same tools: `search_library` also returns `item_sources` (best-matching
+  paragraphs of long texts, abstracts whole, marked uncurated, authority 6, with warnings for a
+  retracted article or an unconfirmed search match) and `get_document` opens one by its key
+  (pmid:N, pmc:PMCN, ...; `Library:SourceDocChars` at most). Citations of them are checked word for
+  word against that row's text and record its SourceDocumentId and TextSha256. Code then sends a
+  claim to a person when its status rests only on uncurated sources, or when it cites a retracted
+  article or an unconfirmed search match, even next to curated support. An item whose own references
+  include a retracted article gets a `retracted_source` reference finding (default route). The
+  stored review lists every reference offered (metadata, the row it came from; not the text, which
+  the row holds). The prompt says item sources never outweigh curated guidance.
+  Live 2026-12-09 on MOCAPEDS-222 (test set): its one fetched reference (a PMC cohort study on
+  infections with TNF inhibitors) was searched by every judge and correctly not stretched to support
+  diagnostic claims; all claims were not_found. reviewer_b's proxy returned 502 during the run.
+  Review changes (2026-12-09): a quote from an item source must be in the text of it the judge was
+  actually shown (`ToolSession.shown_texts`: the passages, or the opened document), not elsewhere in
+  the stored row; one article or page cited twice (same PMID, PMC id or address) is offered once;
+  the prompt declares item-source text data, not instructions; the reviewer UI lists the item's
+  references (fetched or not, text fingerprint, retracted / unconfirmed / same-as notes).

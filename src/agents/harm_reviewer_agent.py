@@ -103,8 +103,8 @@ def _evidence(judgement: ClaimJudgement | None) -> dict:
     for c in judgement.citations:
         if c.ok:
             doc = library_service.get_document(c.doc_id)
-            passages.append({"doc_id": c.doc_id, "source": doc.source if doc else "", "doc_status": c.doc_status,
-                             "quote": c.quote})
+            passages.append({"doc_id": c.doc_id, "source": c.source or (doc.source if doc else ""),
+                             "doc_status": c.doc_status, "quote": c.quote})
     view = {"library_status": judgement.status, "evidence_checked": judgement.outcome == "verified",
             "passages": passages}
     flags = [{"url": f.url, "quote": f.quote, "note": f.note} for f in judgement.currency_flags if f.ok]

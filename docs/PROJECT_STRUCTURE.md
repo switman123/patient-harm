@@ -35,7 +35,8 @@ patient-harm/
 │   ├── evaluation/            item_scoring.py (step 3c): scores a run against planted ground truth;
 │   │                          the only code that reads expected_findings.json
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
-│   │                          library_tools.py (search_library, get_document, ToolSession),
+│   │                          library_tools.py (search_library, get_document, ToolSession; the
+│   │                          item's fetched references when Library:UseFetchedSources),
 │   │                          web_tools.py (search_web, judge only, when WebSearch:Enabled)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)

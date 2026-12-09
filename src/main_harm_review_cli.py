@@ -145,8 +145,15 @@ def cmd_judge_claims(args) -> int:
     ok = True
     report = []
     by_id = {i.id: i for i in items}
+    from services import source_store_service
+
+    store = source_store_service.SourceStore() if source_store_service.use_fetched_sources() else None
+    if store is not None:
+        store.check_writable()
     for cs in pipeline_item_review.extract_claims_for_items(items, tracker):
-        judgements = pipeline_item_review.judge_claims(cs.claims, tracker, item=by_id.get(cs.item_id))
+        item = by_id.get(cs.item_id)
+        sources = pipeline_item_review.fetched_sources(item, store) if item is not None else []
+        judgements = pipeline_item_review.judge_claims(cs.claims, tracker, item=item, sources=sources)
         ok = ok and cs.status == "ok" and all(j.outcome == "verified" for j in judgements)
         report.append({"claim_set": cs.model_dump(), "judgements": [j.model_dump() for j in judgements]})
         if args.json:

@@ -50,12 +50,14 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
     for x in d["decisions"]:
         x["superseded"] = str(x["DecisionId"]).lower() in later
     item = templates.env.filters["fromjson"](r["ItemJson"]) or {}
+    item_sources = (templates.env.filters["fromjson"](r["ReviewJson"]) or {}).get("item_sources") or []
     by_option: dict[str, list[dict]] = {}
     for c in d["claims"]:
         if c["OptionLetter"]:
             by_option.setdefault(c["OptionLetter"], []).append(c)
     logger.info("review %s (%s v%s) shown to %s", review_id, r["ItemId"], r["ItemVersion"], _client(request))
     return _page(request, "review.html", status_code=status_code, d=d, r=r, item=item, by_option=by_option,
+                 item_sources=item_sources,
                  settings=settings, allowed_roles=allowed, csrf=csrf_token(review_id),
                  form=form or DecisionForm(), problems=problems or [], recorded=recorded)
 

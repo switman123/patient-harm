@@ -164,3 +164,22 @@ def test_the_server_binds_to_this_machine_unless_told_otherwise():
 def test_no_page_loads_a_script():
     for path in web.TEMPLATE_DIR.glob("*.html"):
         assert not re.search(r"<script|\son[a-z]+\s*=", path.read_text(encoding="utf-8"), re.I), path.name
+
+
+def test_the_review_page_lists_the_items_references_and_what_was_fetched(client, monkeypatch):
+    review_json = json.dumps({"item_sources": [
+        {"seq": 1, "key": "pmid:11111111", "title": "An invented trial", "journal": "J Inv", "year": 2020,
+         "citation_text": "Doe J. An invented trial. PMID: 11111111.", "fetch_status": "partial", "text_kind": "abstract",
+         "text_sha256": "a" * 64, "publication_types": ["Retracted Publication"], "retrieved_at": "2026-12-08T12:00:00",
+         "fetch_problem": "PubMed marks this article as retracted"},
+        {"seq": 2, "key": "text:a textbook", "citation_text": "A Textbook <b>2020</b>.", "fetch_status": None}]})
+    monkeypatch.setattr(decision_service, "review_detail",
+                        lambda rid, with_interactions=False: detail(ReviewJson=review_json))
+    page = client.get("/reviews/%s" % REVIEW).text
+    assert "Item&#39;s references (2)" in page or "Item's references (2)" in page
+    assert "pmid:11111111" in page and "retracted" in page and "not fetched" in page and "aaaaaaaaaaaa" in page
+    assert "<b>2020</b>" not in page  # citation text is escaped
+
+
+def test_a_review_without_fetched_references_says_so(client):
+    assert "No fetched references were offered to the judge" in client.get("/reviews/%s" % REVIEW).text

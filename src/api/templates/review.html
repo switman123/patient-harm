@@ -43,6 +43,29 @@
 <p class="notice warn">The item text was not stored with this review (item sha256 <span class="mono">{{ r.ItemSha256 }}</span>).</p>
 {% endif %}
 
+<h2>Item's references ({{ item_sources | length }})</h2>
+{% if not item_sources %}<p class="hint">No fetched references were offered to the judge (library intake not run for
+  this item version, or Library:UseFetchedSources off).</p>{% else %}
+<p class="hint">The item's own references as fetched by library intake. Uncurated (authority level 6): they may support a
+  finding but never settle one alone. Only fetched text was offered to the judge.</p>
+<table>
+  <thead><tr><th>#</th><th>Source</th><th>Citation as written</th><th>Fetched</th><th>Text</th><th>Notes</th></tr></thead>
+  <tbody>
+  {% for s in item_sources %}
+  {% set retracted = "Retracted Publication" in (s.publication_types or []) or "Retraction of Publication" in (s.publication_types or []) %}
+  <tr>
+    <td class="num">{{ s.seq }}</td>
+    <td class="mono">{{ s.key }}{% if s.title %}<br><span class="hint">{{ s.title }}{% if s.journal %}. {{ s.journal }}{% endif %}{% if s.year %} {{ s.year }}{% endif %}</span>{% endif %}</td>
+    <td>{{ s.citation_text }}</td>
+    <td class="{% if s.fetch_status in ('failed', 'not_found') %}warn{% endif %}">{{ s.fetch_status or "not fetched" }}{% if s.retrieved_at %}<br><span class="hint">{{ s.retrieved_at[:10] }}</span>{% endif %}</td>
+    <td>{{ s.text_kind or "-" }}{% if s.text_sha256 %}<br><span class="hint mono">{{ s.text_sha256[:12] }}</span>{% endif %}</td>
+    <td>{% if retracted %}<span class="bad">retracted</span> {% endif %}{% if s.kind == "journal_article" and s.pmid %}<span class="warn">unconfirmed search match</span> {% endif %}{% if s.same_as %}same as {{ s.same_as }} {% endif %}{{ s.fetch_problem or "" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
 <h2>Claims ({{ d.claims | length }})</h2>
 <table>
   <thead><tr><th>Claim</th><th>Where</th><th>Proposition</th><th>Evidence</th><th>For the item</th><th>Severity</th><th>Reviewers</th><th>Route</th></tr></thead>

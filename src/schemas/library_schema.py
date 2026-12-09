@@ -87,6 +87,65 @@ class LibraryDocument(BaseModel):
         return self
 
 
+# PubMed publication types that mean a source must not be relied on (step 7c).
+RETRACTION_TYPES = {
+    "Retracted Publication": "PubMed marks this article as retracted",
+    "Retraction of Publication": "this record is a retraction notice, not the cited article",
+}
+
+
+class FetchedSource(BaseModel):
+    """One of an item's own references as fetched by library intake (step 7c), for that item's review.
+
+    Uncurated: authority level 6 until a curator assigns one. `key` (pmid:N, pmc:PMCN, doi:..., url:...)
+    is the doc_id the judge cites. `text` is what the judge may quote; it is left out of the stored
+    review because the row it came from (`source_document_id`, `text_sha256`) already holds it.
+    A citation that was not fetched (curator plan, failed, not found) is listed with no text.
+    """
+
+    seq: int
+    key: str
+    citation_text: str = ""
+    source_document_id: str | None = None
+    kind: str = ""
+    title: str = ""
+    journal: str = ""
+    year: int | None = None
+    pmid: str | None = None
+    pmcid: str | None = None
+    doi: str | None = None
+    url: str | None = None
+    publication_types: list[str] = Field(default_factory=list)
+    fetch_status: str | None = None  # None: never fetched (a curator's job, or not yet run)
+    fetch_problem: str | None = None
+    text_kind: str | None = None
+    text: str = Field(default="", exclude=True)
+    text_sha256: str | None = None
+    license: str | None = None
+    authority_level: int = 6
+    curation_status: str = "uncurated"
+    retrieved_at: str | None = None
+    same_as: str | None = None
+
+    @property
+    def retracted(self) -> str | None:
+        """Why the source must not be relied on, when PubMed says it is retracted or a retraction notice."""
+        return next((why for t, why in RETRACTION_TYPES.items() if t in self.publication_types), None)
+
+    @property
+    def unconfirmed(self) -> bool:
+        """Found by a PubMed search for the cited title (step 7c), not yet confirmed as the cited article."""
+        return self.kind == "journal_article" and bool(self.pmid)
+
+    @property
+    def usable(self) -> bool:
+        return bool(self.text) and self.fetch_status in ("ok", "partial")
+
+    def label(self) -> str:
+        parts = [self.title or self.url or self.key, self.journal, str(self.year) if self.year else ""]
+        return ". ".join(p for p in parts if p)
+
+
 class Library(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

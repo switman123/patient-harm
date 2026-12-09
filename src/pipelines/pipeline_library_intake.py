@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from checks import item_sources
 from schemas.item_schema import Item
 from schemas.item_source_schema import ItemSource
+from schemas.library_schema import RETRACTION_TYPES
 from services import ncbi_service, source_store_service, web_search_service
 
 logger = logging.getLogger(__name__)
@@ -64,12 +65,6 @@ def _doc(src: ItemSource, status: str, now: datetime, **kw) -> dict:
     if doc.get("text"):
         doc["text_sha256"] = _sha(doc["text"])
     return doc
-
-
-RETRACTION_TYPES = {
-    "Retracted Publication": "PubMed marks this article as retracted",
-    "Retraction of Publication": "this record is a retraction notice, not the cited article",
-}
 
 
 def _from_pubmed(src: ItemSource, rec: dict, full: dict | None, now: datetime, pmc_problem: str | None = None) -> dict:

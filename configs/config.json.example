@@ -89,7 +89,12 @@
     "Library": {
         "Path": "data/raw/synthetic/library.json",
         "SearchLimit": 5,
-        "AsOf": ""
+        "AsOf": "",
+        // Step 7c-2: offer the judge each item's own references as fetched by library-intake (SQL Server).
+        "UseFetchedSources": false,
+        "SourcePassages": 4,
+        "PassageChars": 2000,
+        "SourceDocChars": 20000
     },
     // Tavily web search. The key is read only from here (never TAVILY_API_KEY); XXXX means not set.
     "Tavily": {
