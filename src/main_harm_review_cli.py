@@ -98,9 +98,10 @@ def cmd_smoke_test(args) -> int:
         failures += 0 if ok else 1
         print("  %s  parsed=%s" % ("PASS" if ok else "WRONG", result))
     for rec in tracker.as_dicts():
-        print("  usage %-13s served=%s in=%s out=%s %sms cost=$%.6f stop=%s" % (
+        cost = "unpriced" if rec["cost"] is None else "$%.6f" % rec["cost"]
+        print("  usage %-13s served=%s in=%s out=%s %sms cost=%s stop=%s" % (
             rec["agent"], rec["model"], rec["input_tokens"], rec["output_tokens"],
-            rec["latency_ms"], rec["cost"], rec["stop"]))
+            rec["latency_ms"], cost, rec["stop"]))
     print("\n%s (%d of %d failed)" % ("ALL PASSED" if not failures else "FAILURES", failures, len(agents)))
     return 0 if not failures else 1
 
@@ -129,7 +130,7 @@ def cmd_extract_claims(args) -> int:
                 print("  REJECTED #%d: %s | %s" % (r.index, r.reason, r.raw))
             for p in cs.problems:
                 print("  problem: %s" % p)
-    print("\ncost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+    print("\n" + tracker.cost_line(), file=sys.stderr)
     return 0 if all(cs.status == "ok" for cs in claim_sets) else 1
 
 
@@ -177,7 +178,7 @@ def cmd_judge_claims(args) -> int:
                 print("       problem: %s" % p)
     if args.json:
         print(json.dumps(report, indent=2))
-    print("\ncost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+    print("\n" + tracker.cost_line(), file=sys.stderr)
     return 0 if ok else 1
 
 
@@ -366,7 +367,7 @@ def cmd_review_items(args) -> int:
         for r in reviews:
             counts[r.route] = counts.get(r.route, 0) + 1
         print("\nitems by route: %s" % ", ".join("%s=%d" % kv for kv in sorted(counts.items())))
-    print("cost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+    print(tracker.cost_line(), file=sys.stderr)
     return 0
 
 
@@ -418,7 +419,7 @@ def cmd_evaluate_items(args) -> int:
 
         tracker = UsageTracker()
         reviews = pipeline_item_review.review_items(_items(args), tracker, on_review=_on_review(args))
-        print("cost=$%.4f over %d call(s)" % (tracker.total_cost, len(tracker.calls)), file=sys.stderr)
+        print(tracker.cost_line(), file=sys.stderr)
         out = config.resolve_path("reports") / "evaluations" / datetime.now().strftime("%Y%m%d-%H%M%S")
         out.mkdir(parents=True, exist_ok=True)
         (out / "reviews.json").write_text(json.dumps([r.model_dump(mode="json") for r in reviews], indent=2),

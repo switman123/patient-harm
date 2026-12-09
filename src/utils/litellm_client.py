@@ -12,6 +12,11 @@ LiteLLMModel). Our `config` is a lazy proxy, so tests that reset the singleton s
 The import is deferred so a missing package becomes an LLMConfigError, not an import crash
 of the whole app when no agent is routed to the proxy.
 
+Cost and the served model come from the proxy's response headers. The proxy prices every call
+itself (x-litellm-response-cost) and names the deployment that answered; "gpt-5.2-chat" is only
+its model group, and LangChain's model_name echoes that group. So we ask LangChain for the
+headers and keep an allow-listed few: never the whole header set.
+
 Agents never import this module. llm_clients.py is the only app-facing entry point.
 """
 
@@ -56,13 +61,50 @@ def _load_abp_llm_clients():
         return module
 
 
+# Response headers we keep, as provider_meta keys. Anything else the proxy sends is dropped.
+_COST_HEADER = "x-litellm-response-cost"
+_SERVED_MODEL_HEADER = "llm_provider-x-ms-served-model"   # Azure deployments only
+_META_HEADERS = {
+    "x-litellm-model-group": "model_group",
+    "x-litellm-model-id": "proxy_deployment_id",
+    "x-litellm-call-id": "proxy_call_id",
+    "x-litellm-version": "proxy_version",
+    "x-litellm-attempted-retries": "proxy_retries",
+    "x-litellm-response-cost-original": "proxy_cost_original",
+    _SERVED_MODEL_HEADER: "served_model",
+    "llm_provider-x-ms-region": "provider_region",
+    "llm_provider-x-request-id": "provider_request_id",
+}
+
+
 def build_client(model: str, temperature: float | None, seed: int | None, reasoning_effort: str | None):
-    """Return abp-ai-client's cached LangChain ChatOpenAI for `model`, routed through the proxy."""
+    """Return abp-ai-client's cached ChatOpenAI for `model`, set to return response headers.
+
+    model_copy is shallow, so the copy shares the cached client's HTTP connection pool.
+    """
     abp = _load_abp_llm_clients()
     try:
-        return abp.get_llm_client(model, temperature=temperature, seed=seed, reasoning_effort=reasoning_effort)
+        client = abp.get_llm_client(model, temperature=temperature, seed=seed, reasoning_effort=reasoning_effort)
     except RuntimeError as exc:  # abp-ai-client raises RuntimeError for missing proxy settings
         raise LLMConfigError(str(exc)) from exc
+    return client.model_copy(update={"include_response_headers": True})
+
+
+def _header_facts(headers) -> tuple[float | None, dict]:
+    """(proxy-reported cost in USD or None, allow-listed routing facts) from the response headers."""
+    if not headers:
+        return None, {}
+    lowered = {str(k).lower(): str(v) for k, v in dict(headers).items()}
+    meta = {key: lowered[h] for h, key in _META_HEADERS.items() if lowered.get(h)}
+    raw = lowered.get(_COST_HEADER)
+    try:
+        cost = float(raw) if raw not in (None, "", "None") else None
+    except ValueError:
+        logger.warning("Proxy cost header was not a number; using configured pricing")
+        cost = None
+    if cost is not None and cost < 0:
+        cost = None
+    return cost, meta
 
 
 def _is_content_filter(exc: Exception) -> bool:
@@ -108,11 +150,14 @@ def call(client, *, agent: str, model: str, system: str, user: str, max_tokens: 
         content = json.dumps(content, default=str)
     else:
         stop, detail = STOP_OK, ""
+    cost, meta = _header_facts(metadata.get("headers"))
     return ModelResult(
-        served_model=metadata.get("model_name") or model,
+        served_model=meta.get("served_model") or metadata.get("model_name") or model,
         input_tokens=int(usage.get("input_tokens", 0)),
         output_tokens=int(usage.get("output_tokens", 0)),
         text=content,
         stop=stop,
         detail=detail,
+        reported_cost=cost,
+        provider_meta=meta,
     )

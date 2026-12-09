@@ -10,7 +10,7 @@
   <tr><th>Provider / model</th><td>{{ x.Provider }} &middot; requested {{ x.RequestedModel or "-" }} &middot; served {{ x.ServedModel or "-" }}</td></tr>
   <tr><th>Effort / max tokens</th><td>{{ x.Effort or "-" }} / {{ x.MaxTokens or "-" }}</td></tr>
   <tr><th>Started</th><td>{{ x.StartedAtUtc | dt }} &middot; {{ "%.0f" | format(x.LatencyMs or 0) }} ms</td></tr>
-  <tr><th>Tokens / cost</th><td>{{ x.InputTokens or 0 }} in, {{ x.OutputTokens or 0 }} out &middot; ${{ x.CostUsd or 0 }}</td></tr>
+  <tr><th>Tokens / cost</th><td>{{ x.InputTokens or 0 }} in, {{ x.OutputTokens or 0 }} out &middot; {% if x.CostUsd is none %}unpriced{% else %}${{ x.CostUsd }}{% endif %}</td></tr>
   <tr><th>Outcome</th><td><span class="{% if x.Status != 'ok' %}bad{% endif %}">{{ x.Status }}</span> &middot; stop reason {{ x.StopReason or "-" }}{% if x.ErrorType %} &middot; {{ x.ErrorType }}: {{ x.ErrorMessage }}{% endif %}</td></tr>
 </table>
 <h2>What was sent</h2>

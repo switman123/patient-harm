@@ -109,8 +109,65 @@ def test_agent_can_be_routed_to_litellm_with_structured_output(set_config):
     assert chat.bound["max_tokens"] == 16000
     assert chat.messages == [("system", "sys"), ("human", "usr")]
     record = tracker.calls[0]
-    assert (record.provider, record.model, record.cost, record.effort) == ("LiteLLM", "qwen3.5", 0.0, "")
+    # No proxy cost header and no Pricing entry: the cost is unknown, never a free call.
+    assert (record.provider, record.model, record.cost, record.effort) == ("LiteLLM", "qwen3.5", None, "")
+    assert tracker.cost_line() == "cost=$0.0000 over 1 call(s) (1 unpriced, not included)"
     assert llm_clients.get_provider("someone_else") == "Foundry-Anthropic"
+
+
+PROXY_HEADERS = {
+    "x-litellm-response-cost": "0.000185",
+    "x-litellm-response-cost-original": "0.000185",
+    "x-litellm-model-group": "gpt-5.2-chat",
+    "x-litellm-version": "1.85.0",
+    "x-litellm-call-id": "call-1",
+    "llm_provider-x-ms-served-model": "gpt-chat-latest-2026-05-05",
+    "llm_provider-x-ms-region": "East US 2",
+    "set-cookie": "never-kept",
+    "authorization": "never-kept",
+}
+
+
+def test_proxy_reported_cost_and_served_deployment_are_recorded(set_config, monkeypatch):
+    from utils import telemetry
+
+    emitted = []
+    monkeypatch.setattr(telemetry, "emit", emitted.append)
+    set_config({"AgentProviders": {"reviewer_b": "LiteLLM"}, "AgentModels": {"reviewer_b": "gpt-5.2-chat"},
+                "Pricing": {"gpt-5.2-chat": {"Input": 100.0, "Output": 100.0}}})
+    chat = FakeChat(chat_response('{"severity": 2}', model="gpt-5.2-chat", headers=PROXY_HEADERS))
+    tracker = UsageTracker()
+    llm_clients.call_model(chat, tracker, agent="reviewer_b", system="s", user="u", schema={"type": "object"})
+    record = tracker.calls[0]
+    # The proxy's figure wins over our Pricing table; the deployment that answered is the served model.
+    assert record.cost == pytest.approx(0.000185)
+    assert (record.model, record.requested_model) == ("gpt-chat-latest-2026-05-05", "gpt-5.2-chat")
+    rec = emitted[0]
+    assert rec.cost == pytest.approx(0.000185) and rec.served_model == "gpt-chat-latest-2026-05-05"
+    provider = rec.response["provider"]
+    assert provider["provider_region"] == "East US 2" and provider["model_group"] == "gpt-5.2-chat"
+    assert provider["reported_cost_usd"] == pytest.approx(0.000185)
+    assert "never-kept" not in str(provider)   # only allow-listed headers are kept
+
+
+def test_proxy_without_cost_header_falls_back_to_pricing(set_config):
+    set_config({"AgentProviders": {"reviewer_b": "LiteLLM"}, "AgentModels": {"reviewer_b": "gpt-5.2-chat"},
+                "Pricing": {"gpt-5.2-chat": {"Input": 2.0, "Output": 10.0}}})
+    headers = {"llm_provider-x-ms-served-model": "gpt-chat-latest-2026-05-05", "x-litellm-response-cost": "junk"}
+    tracker = UsageTracker()
+    llm_clients.call_model(FakeChat(chat_response("ok", headers=headers)), tracker,
+                           agent="reviewer_b", system="s", user="u")
+    # Served deployment has no price of its own, so the requested group's price is used.
+    assert tracker.calls[0].cost == pytest.approx(40 / 1e6 * 2.0 + 10 / 1e6 * 10.0)
+    assert tracker.unpriced_calls == 0
+
+
+def test_unpriced_claude_model_is_unknown_not_free(set_config):
+    set_config({"AgentModels": {"a": "claude-unlisted"}})
+    tracker = UsageTracker()
+    llm_clients.call_model(FakeAnthropic(claude_response("hi", model="claude-unlisted")), tracker,
+                           agent="a", system="s", user="u")
+    assert tracker.calls[0].cost is None and tracker.unpriced_calls == 1
 
 
 def test_litellm_truncation_and_content_filter(set_config):
@@ -135,6 +192,7 @@ def test_abp_ai_client_uses_our_config(set_config):
     chat = llm_clients.get_llm_client("reviewer_b")
     assert chat.model_name == "llama-test"
     assert chat.temperature == 0.0
+    assert chat.include_response_headers is True   # needed to read the proxy's cost and served model
     assert "proxy-from-our-config.invalid" in str(chat.openai_api_base)
 
 

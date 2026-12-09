@@ -6,7 +6,7 @@ response into a ModelResult so llm_clients.call_model can do usage accounting an
 the refusal/truncation policy once, identically for every provider.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 STOP_OK = "ok"
 STOP_REFUSAL = "refusal"
@@ -22,3 +22,8 @@ class ModelResult:
     text: str
     stop: str = STOP_OK
     detail: str = ""
+    # USD the provider itself reported for this call (LiteLLM's x-litellm-response-cost);
+    # None when it reported nothing, so llm_clients falls back to our Pricing table.
+    reported_cost: float | None = None
+    # Routing facts the provider reported (proxy model group, deployment, region, call id).
+    provider_meta: dict = field(default_factory=dict)

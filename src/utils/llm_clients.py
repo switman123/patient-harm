@@ -175,17 +175,17 @@ def _rates(model: str):
     return DEFAULT_PRICING.get(model)
 
 
-def estimate_cost(model: str, input_tokens: int, output_tokens: int, requested: str | None = None,
-                  provider: str | None = None) -> float:
-    """Bill at `model`, the one that served the request; fall back to the requested name's price."""
+def estimate_cost(model: str, input_tokens: int, output_tokens: int, requested: str | None = None) -> float | None:
+    """Bill at `model`, the one that served the request; fall back to the requested name's price.
+
+    None when neither has a price: an unpriced call must not look like a free one.
+    """
     rates = _rates(model)
     if rates is None and requested and requested != model:
         rates = _rates(requested)
     if rates is None:
-        # Proxy models have no price in our table; add Pricing:<model> to bill them.
-        if provider != LITELLM:
-            logger.warning("No pricing for model %s; cost recorded as 0", model)
-        return 0.0
+        logger.warning("No pricing for model %s; cost recorded as unknown (add Pricing:%s)", model, model)
+        return None
     in_rate, out_rate = rates
     return input_tokens / 1_000_000 * in_rate + output_tokens / 1_000_000 * out_rate
 
@@ -232,10 +232,16 @@ def _call_anthropic(client, provider: str, *, model: str, system: str, user: str
 
 
 def _record(tracker: UsageTracker, result: ModelResult, *, agent: str, provider: str, model: str,
-            effort: str | None, latency_ms: float, interaction: telemetry.Interaction | None = None) -> float:
-    """Record a completed call in `tracker` (and on `interaction`); return its cost."""
+            effort: str | None, latency_ms: float, interaction: telemetry.Interaction | None = None) -> float | None:
+    """Record a completed call in `tracker` (and on `interaction`); return its cost (None = unpriced).
+
+    The provider's own figure wins (the LiteLLM proxy prices each call); otherwise Pricing:<model>.
+    """
     served = result.served_model
-    cost = estimate_cost(served, result.input_tokens, result.output_tokens, requested=model, provider=provider)
+    if result.reported_cost is not None:
+        cost = result.reported_cost
+    else:
+        cost = estimate_cost(served, result.input_tokens, result.output_tokens, requested=model)
     if interaction is not None:
         interaction.served_model = served
         interaction.input_tokens = result.input_tokens
@@ -309,6 +315,8 @@ def call_model(client, tracker: UsageTracker, *, agent: str, system: str, user: 
                                      max_tokens=max_tokens, schema=schema)
         latency_ms = (time.time() - start) * 1000
         rec.response = {"text": result.text, "stop": result.stop, "detail": result.detail}
+        if result.provider_meta or result.reported_cost is not None:
+            rec.response["provider"] = {**result.provider_meta, "reported_cost_usd": result.reported_cost}
 
         _record(tracker, result, agent=agent, provider=provider, model=model, effort=effort,
                 latency_ms=latency_ms, interaction=rec)

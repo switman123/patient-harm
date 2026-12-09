@@ -16,7 +16,7 @@ class CallRecord:
     input_tokens: int
     output_tokens: int
     latency_ms: float
-    cost: float
+    cost: float | None    # None = no price known (never shown as free)
     provider: str = ""
     requested_model: str = ""
     effort: str = ""
@@ -34,14 +34,26 @@ class UsageTracker:
 
     @property
     def total_cost(self) -> float:
+        """Cost of the priced calls; see unpriced_calls for the ones left out."""
         with self._lock:
-            return sum(c.cost for c in self.calls)
+            return sum(c.cost for c in self.calls if c.cost is not None)
+
+    @property
+    def unpriced_calls(self) -> int:
+        with self._lock:
+            return sum(1 for c in self.calls if c.cost is None)
+
+    def cost_line(self) -> str:
+        """One-line summary for the CLI, naming unpriced calls so a total is never overstated as complete."""
+        line = "cost=$%.4f over %d call(s)" % (self.total_cost, len(self.calls))
+        unpriced = self.unpriced_calls
+        return line + (" (%d unpriced, not included)" % unpriced if unpriced else "")
 
     def cost_by_agent(self) -> dict[str, float]:
         totals: dict[str, float] = {}
         with self._lock:
             for c in self.calls:
-                totals[c.agent] = totals.get(c.agent, 0.0) + c.cost
+                totals[c.agent] = totals.get(c.agent, 0.0) + (c.cost or 0.0)
         return totals
 
     def as_dicts(self) -> list[dict]:

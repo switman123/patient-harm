@@ -57,6 +57,9 @@ class FakeChat:
         return self.response
 
 
-def chat_response(text, finish="stop", model="qwen3.5"):
-    return SimpleNamespace(content=text, response_metadata={"finish_reason": finish, "model_name": model},
+def chat_response(text, finish="stop", model="qwen3.5", headers=None):
+    metadata = {"finish_reason": finish, "model_name": model}
+    if headers is not None:
+        metadata["headers"] = headers
+    return SimpleNamespace(content=text, response_metadata=metadata,
                            usage_metadata={"input_tokens": 40, "output_tokens": 10})

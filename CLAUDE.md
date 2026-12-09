@@ -36,7 +36,10 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
 - The second reviewer is a non-Claude model behind ABP's LiteLLM proxy via `abp-ai-client`, currently
   Azure `gpt-5.2-chat` (`AgentProviders:reviewer_b = "LiteLLM"`, `AgentModels:reviewer_b`; an Ollama
   model on the proxy is a config swap). Only `utils/litellm_client.py` imports `abp_ai_client`,
-  and it passes our `config` in with `set_config`. Agents never import it.
+  and it passes our `config` in with `set_config`. Agents never import it. A proxy call's cost is the
+  proxy's own `x-litellm-response-cost`, and its served model is the Azure deployment that answered
+  (the requested model is the proxy's group name). With neither a reported cost nor `Pricing:<model>`,
+  the cost is recorded as unknown (NULL), never $0.
 - Tavily web search: only `services/web_search_service.py` imports `tavily`; key from `Tavily:ApiKey`
   only, every search restricted to `WebSearch:TrustedDomains`. Web pages can only raise currency
   flags that route to a person; the curated library stays the authority. Queries pass
