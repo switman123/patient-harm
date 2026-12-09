@@ -79,6 +79,13 @@
             "ExcludeDomainsLike": ["%TestSecurity%"]
         }
     },
+    "NCBI": {
+        // PubMed / PubMed Central (step 7c library intake). NCBI requires a tool name and contact email;
+        // an API key (free, from an NCBI account) raises the limit from 3 to 10 requests a second.
+        "Tool": "abp-reference-checker",
+        "Email": "XXXX",
+        "ApiKey": ""
+    },
     "Library": {
         "Path": "data/raw/synthetic/library.json",
         "SearchLimit": 5,

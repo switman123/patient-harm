@@ -5,7 +5,7 @@ import pytest
 from services import results_store_service, sqlserver_service, telemetry_sql_service
 
 OURS = {"AiRun", "AiInteraction", "AiToolCall", "ReviewRun", "ItemReview", "ReviewClaim", "ItemFinding",
-        "ReviewDecision"}
+        "ReviewDecision", "SourceDocument", "ItemSourceLink"}
 
 
 class FakeCursor:
@@ -19,7 +19,7 @@ class FakeCursor:
         return [(t,) for t in self.tables]
 
 
-def test_the_ddl_scripts_declare_exactly_our_eight_tables():
+def test_the_ddl_scripts_declare_exactly_our_tables():
     assert sqlserver_service.owned_tables(telemetry_sql_service.DDL_FILE.parent) == OURS
 
 

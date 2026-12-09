@@ -32,4 +32,5 @@ class ItemSource(BaseModel):
     doi: str | None = None
     urls: list[str] = Field(default_factory=list)
     host: str | None = None
+    search_term: str | None = None  # the term of a PubMed search link (plan "find")
     why: str                       # one line: how the kind and plan were decided

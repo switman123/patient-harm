@@ -14,6 +14,8 @@ TRUSTED = ["aap.org", "cdc.gov"]
      "pubmed", "fetch", "pmid:12345678"),
     ("Doe J. A trial. <https://pubmed.ncbi.nlm.nih.gov/12345678/>", "pubmed", "fetch", "pmid:12345678"),
     ("Doe J. A trial. <https://www.ncbi.nlm.nih.gov/pubmed/?term=12345678>", "pubmed", "fetch", "pmid:12345678"),
+    ("Doe J. 1997 guidance. <https://www.ncbi.nlm.nih.gov/pubmed/?term=1997+guidance+for+x>",
+     "journal_article", "find", "text:doe j 1997 guidance https www ncbi nlm nih gov pubmed term 1997 guidance for x"),
     ("Doe J. A trial. J Pediatr. 2019;200:1-5. PubMed PMID: 12345678.", "pubmed", "fetch", "pmid:12345678"),
     ("Roe K. Open text. <https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1234567/>", "pmc", "fetch", "pmc:PMC1234567"),
     ("Poe L. A chapter. StatPearls. <https://www.ncbi.nlm.nih.gov/books/NBK123456/>",

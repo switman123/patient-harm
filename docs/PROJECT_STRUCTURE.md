@@ -20,6 +20,7 @@ patient-harm/
 │   │                          claim_extraction_agent.py (step 1), claim_judge_agent.py (step 2),
 │   │                          blind_answer_agent.py, harm_reviewer_agent.py (step 4)
 │   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy
+│   │                          (pipeline_library_intake.py: fetch what items cite, step 7c)
 │   │                          pipeline_item_review.py (extraction, then judging in parallel),
 │   │                          pipeline_library_currency.py (Tavily sweep: curator tasks only)
 │   ├── checks/                deterministic rules: dose and unit math, reference status,
@@ -41,6 +42,8 @@ patient-harm/
 │   ├── schemas/               Pydantic contracts: item, item_source, claim, judgement, review, reviewer, library, comment, evaluation, decision
 │   ├── services/              external I/O: item_bank_service (JSON or SQL Server, by config),
 │   │                          mocapeds_item_service (MOCAPeds questions -> Item, read-only),
+│   │                          ncbi_service (the only NCBI E-utilities caller: PubMed, PMC; ids only),
+│   │                          source_store_service (fetched sources and item links, append-only),
 │   │                          rubric_service (reads configs/rubric.json), library_service,
 │   │                          web_search_service (the only Tavily import; trusted domains, page copies),
 │   │                          telemetry_otel_service (the metadata-only span sink both use),
@@ -68,7 +71,8 @@ patient-harm/
 ├── data/
 │   ├── raw/synthetic/         items, library, comments, expected_findings (all invented)
 │   ├── interim/  processed/  external/   (interim/web_snapshots/: saved web pages, gitignored)
-├── references/{sql,postman}/  sql/telemetry_tables.sql and sql/results_tables.sql (run by db-setup); item bank SQL when built
+├── references/{sql,postman,azure}/  sql/telemetry_tables.sql, sql/results_tables.sql, sql/library_tables.sql (run by db-setup)
+│                              azure/patient-harm-telemetry.workbook.json (App Insights workbook, gallery template)
 ├── docs/                      build-plan.md, PROJECT_STRUCTURE.md, committee-decisions.md (plan .docx is gitignored)
 ├── notebooks/  reports/figures/  diagrams/  trained_models/  logs/
 ├── Docker/                    Dockerfile (+ msodbcsql18 for SQL Server) and entrypoint.sh

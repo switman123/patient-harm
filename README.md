@@ -26,6 +26,7 @@ If pip fails with certificate errors, retry with `CONDA_SSL_VERIFY=truststore` /
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py check-doses --all        # OFFLINE: dose, unit, reference checks by code
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py library-status           # OFFLINE: library documents and review dates
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py item-sources --all       # OFFLINE: what items' references point at (step 7b)
+    conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py library-intake --limit 20  # LIVE (NCBI, Tavily): fetch cited sources, uncurated
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py evaluate-items --all      # LIVE: run and score against ground truth
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py evaluate-items --reviews reports/evaluations/<run>/reviews.json --reroute   # OFFLINE rescore
     conda run -n patient-harm --no-capture-output python src/main_harm_review_cli.py review-items --all       # LIVE: checks, claims, judging, routing

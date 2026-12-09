@@ -167,3 +167,61 @@ def _search(query: str, domains: list[str] | None, start_date: str | None, rec: 
         pages.append({"url": url, "title": r.get("title") or "", "text": text, "retrieved": retrieved,
                       "published": r.get("published_date") or "", "sha256": _save_snapshot(url, text, retrieved)})
     return pages
+
+
+# --- page extract (build step 7c) -------------------------------------------------------------------
+
+DEFAULT_MAX_EXTRACT_CHARS = 200_000
+
+
+def may_extract(url: str) -> bool:
+    """A page an item itself cites may be fetched when it is on a trusted site, or on a government
+    or WHO site (public by law or mandate). Search stays limited to the trusted list."""
+    return may_extract_with(url, trusted_domains())
+
+
+def may_extract_with(url: str, trusted: list[str]) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return is_trusted(url, trusted) or (bool(host) and (host.endswith(".gov") or host == "who.int"
+                                                        or host.endswith(".who.int")))
+
+
+def extract(urls: list[str], agent: str = "library_intake") -> tuple[list[dict], dict[str, str]]:
+    """Fetch the text of cited pages through Tavily. Returns (pages, problems by url).
+
+    A url that may not be extracted is refused before any call. Each page is saved as a snapshot
+    and the call is one telemetry record, like a search.
+    """
+    allowed = [u for u in urls if may_extract(u)]
+    problems = {u: "not a trusted or public site" for u in urls if u not in allowed}
+    if not allowed:
+        return [], problems
+    rec = telemetry.begin(telemetry.KIND_WEB_SEARCH, agent=agent, provider="Tavily",
+                          user_sha256=telemetry.sha256(" ".join(allowed)), request={"extract": allowed})
+    try:
+        response = get_client().extract(urls=allowed, extract_depth="basic", format="text",
+                                        timeout=float(config.get("WebSearch:TimeoutSeconds", DEFAULT_TIMEOUT_SECONDS)))
+        retrieved = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        limit = int(config.get("WebSearch:MaxExtractChars", DEFAULT_MAX_EXTRACT_CHARS))
+        pages = []
+        for r in response.get("results", []):
+            url = r.get("url") or ""
+            text = (r.get("raw_content") or "").strip()
+            if not may_extract(url):
+                problems[url] = "redirected outside the trusted and public sites"
+                continue
+            if not text:
+                problems[url] = "page had no text"
+                continue
+            pages.append({"url": url, "text": text[:limit], "truncated": len(text) > limit, "retrieved": retrieved,
+                          "sha256": _save_snapshot(url, text[:limit], retrieved)})
+        for f in response.get("failed_results", []):
+            problems[f.get("url") or "?"] = str(f.get("error") or "extract failed")[:500]
+        rec.response = {"pages": [{k: p[k] for k in ("url", "sha256", "truncated")} for p in pages],
+                        "problems": problems}
+        return pages, problems
+    except BaseException as exc:
+        rec.fail(exc)
+        raise
+    finally:
+        telemetry.emit(rec)

@@ -1,0 +1,402 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "header",
+      "content": {
+        "json": "## Patient harm review: AI telemetry\nMetadata only: ids, models, tokens, latency, cost and status. No item text is sent here; the full record of every interaction is in SQL Server (`[PatientHarm]` schema).\n\nCosts are computed by `llm_clients` from `Pricing:<model>` in config. A model with no price shows $0."
+      }
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "parameters": [
+          {
+            "id": "p-time",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 604800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "p-agent",
+            "version": "KqlParameterItem/1.0",
+            "name": "Agent",
+            "label": "Agent",
+            "type": 2,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| extend agent = tostring(customDimensions[\"gen_ai.agent.name\"])\n| where isnotempty(agent)\n| distinct agent\n| order by agent asc",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "timeContext": {
+              "durationMs": 2592000000
+            },
+            "timeContextFromParameter": "TimeRange",
+            "queryType": 0,
+            "resourceType": "microsoft.insights/components"
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "name": "tiles",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"gen_ai.operation.name\"]) == \"chat\"\n| extend agent  = tostring(customDimensions[\"gen_ai.agent.name\"]),\n         model  = tostring(customDimensions[\"gen_ai.response.model\"]),\n         inTok  = toint(customDimensions[\"gen_ai.usage.input_tokens\"]),\n         outTok = toint(customDimensions[\"gen_ai.usage.output_tokens\"]),\n         cost   = todouble(customDimensions[\"patient_harm.cost_usd\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| summarize Calls = count(), Failures = countif(success == false),\n            InputTokens = sum(inTok), OutputTokens = sum(outTok), CostUSD = round(sum(cost), 4),\n            P95Seconds = round(percentile(duration, 95) / 1000.0, 1)\n| extend FailurePct = round(100.0 * Failures / Calls, 1)\n| project-reorder Calls, Failures, FailurePct, InputTokens, OutputTokens, CostUSD, P95Seconds\n| evaluate narrow()\n| project Metric = Column, Value",
+        "size": 4,
+        "title": "Summary",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Metric",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Value",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "maximumSignificantDigits": 4
+              }
+            }
+          },
+          "showBorder": true
+        }
+      }
+    },
+    {
+      "type": 3,
+      "name": "by-agent",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"gen_ai.operation.name\"]) == \"chat\"\n| extend agent  = tostring(customDimensions[\"gen_ai.agent.name\"]),\n         model  = tostring(customDimensions[\"gen_ai.response.model\"]),\n         inTok  = toint(customDimensions[\"gen_ai.usage.input_tokens\"]),\n         outTok = toint(customDimensions[\"gen_ai.usage.output_tokens\"]),\n         cost   = todouble(customDimensions[\"patient_harm.cost_usd\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| summarize Calls = count(), Failures = countif(success == false),\n            InputTokens = sum(inTok), OutputTokens = sum(outTok), CostUSD = round(sum(cost), 4),\n            P50ms = round(percentile(duration, 50)), P95ms = round(percentile(duration, 95))\n            by Agent = agent, Model = iff(isempty(model), \"(no response)\", model)\n| order by CostUSD desc, Calls desc",
+        "size": 0,
+        "title": "Model calls by agent and model",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Failures",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "colors",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "0",
+                    "representation": "green",
+                    "text": "{0}"
+                  },
+                  {
+                    "operator": "Default",
+                    "representation": "redBright",
+                    "text": "{0}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "CostUSD",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "blue"
+              }
+            },
+            {
+              "columnMatch": "P95ms",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "orange"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 3,
+      "name": "calls-time",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"gen_ai.operation.name\"]) == \"chat\"\n| extend agent  = tostring(customDimensions[\"gen_ai.agent.name\"]),\n         model  = tostring(customDimensions[\"gen_ai.response.model\"]),\n         inTok  = toint(customDimensions[\"gen_ai.usage.input_tokens\"]),\n         outTok = toint(customDimensions[\"gen_ai.usage.output_tokens\"]),\n         cost   = todouble(customDimensions[\"patient_harm.cost_usd\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| summarize Calls = count() by agent, bin(timestamp, {TimeRange:grain})",
+        "size": 0,
+        "title": "Calls over time by agent",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "cost-time",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"gen_ai.operation.name\"]) == \"chat\"\n| extend agent  = tostring(customDimensions[\"gen_ai.agent.name\"]),\n         model  = tostring(customDimensions[\"gen_ai.response.model\"]),\n         inTok  = toint(customDimensions[\"gen_ai.usage.input_tokens\"]),\n         outTok = toint(customDimensions[\"gen_ai.usage.output_tokens\"]),\n         cost   = todouble(customDimensions[\"patient_harm.cost_usd\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| summarize CostUSD = round(sum(cost), 4) by model, bin(timestamp, {TimeRange:grain})",
+        "size": 0,
+        "title": "Cost (USD) over time by model",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "latency-time",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"gen_ai.operation.name\"]) == \"chat\"\n| extend agent  = tostring(customDimensions[\"gen_ai.agent.name\"]),\n         model  = tostring(customDimensions[\"gen_ai.response.model\"]),\n         inTok  = toint(customDimensions[\"gen_ai.usage.input_tokens\"]),\n         outTok = toint(customDimensions[\"gen_ai.usage.output_tokens\"]),\n         cost   = todouble(customDimensions[\"patient_harm.cost_usd\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| summarize P95ms = percentile(duration, 95) by agent, bin(timestamp, {TimeRange:grain})",
+        "size": 0,
+        "title": "p95 latency (ms) by agent",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "tokens-time",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"gen_ai.operation.name\"]) == \"chat\"\n| extend agent  = tostring(customDimensions[\"gen_ai.agent.name\"]),\n         model  = tostring(customDimensions[\"gen_ai.response.model\"]),\n         inTok  = toint(customDimensions[\"gen_ai.usage.input_tokens\"]),\n         outTok = toint(customDimensions[\"gen_ai.usage.output_tokens\"]),\n         cost   = todouble(customDimensions[\"patient_harm.cost_usd\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| summarize Input = sum(inTok), Output = sum(outTok) by bin(timestamp, {TimeRange:grain})",
+        "size": 0,
+        "title": "Tokens over time",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 1,
+      "name": "failures-hdr",
+      "content": {
+        "json": "### Failures\nA failed or refused call routes its claim to a person; it is never \"no finding\". Use the run id to find the stored review."
+      }
+    },
+    {
+      "type": 3,
+      "name": "failures",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\" and success == false\n| extend agent = tostring(customDimensions[\"gen_ai.agent.name\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| project timestamp, Agent = agent, Span = name,\n          Kind      = tostring(customDimensions[\"patient_harm.kind\"]),\n          ErrorType = tostring(customDimensions[\"error.type\"]),\n          Error     = tostring(customDimensions[\"patient_harm.error_message\"]),\n          RunId     = tostring(customDimensions[\"patient_harm.run_id\"]),\n          ItemId    = tostring(customDimensions[\"patient_harm.item_id\"]),\n          ClaimId   = tostring(customDimensions[\"patient_harm.claim_id\"]),\n          DurationMs = duration\n| order by timestamp desc",
+        "size": 0,
+        "title": "Failed AI interactions",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "failures-summary",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\" and success == false\n| extend agent = tostring(customDimensions[\"gen_ai.agent.name\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| summarize Failures = count(), Last = max(timestamp)\n            by Agent = agent, ErrorType = tostring(customDimensions[\"error.type\"])\n| order by Failures desc",
+        "size": 0,
+        "title": "Failures by agent and error type",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "refusals",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"gen_ai.operation.name\"]) == \"chat\"\n| extend agent  = tostring(customDimensions[\"gen_ai.agent.name\"]),\n         model  = tostring(customDimensions[\"gen_ai.response.model\"]),\n         inTok  = toint(customDimensions[\"gen_ai.usage.input_tokens\"]),\n         outTok = toint(customDimensions[\"gen_ai.usage.output_tokens\"]),\n         cost   = todouble(customDimensions[\"patient_harm.cost_usd\"])\n| where \"*\" in ({Agent}) or agent in ({Agent})\n| extend stop = tostring(customDimensions[\"gen_ai.response.finish_reasons\"])\n| summarize Calls = count() by Agent = agent, StopReasons = stop\n| order by Agent asc, Calls desc",
+        "size": 0,
+        "title": "Stop reasons (Claude)",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 1,
+      "name": "runs-hdr",
+      "content": {
+        "json": "### Runs"
+      }
+    },
+    {
+      "type": 3,
+      "name": "runs",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\" and name startswith \"harm review run\"\n| project timestamp,\n          Command      = tostring(customDimensions[\"patient_harm.command\"]),\n          Status       = tostring(customDimensions[\"patient_harm.status\"]),\n          ExitCode     = toint(customDimensions[\"patient_harm.exit_code\"]),\n          Interactions = toint(customDimensions[\"patient_harm.interactions\"]),\n          Failed       = toint(customDimensions[\"patient_harm.failed\"]),\n          CostUSD      = round(todouble(customDimensions[\"patient_harm.cost_usd\"]), 4),\n          DurationSec  = round(duration / 1000.0, 1),\n          Environment  = tostring(customDimensions[\"patient_harm.environment\"]),\n          GitCommit    = tostring(customDimensions[\"patient_harm.git_commit\"]),\n          Host         = tostring(customDimensions[\"patient_harm.host\"]),\n          RunId        = tostring(customDimensions[\"patient_harm.run_id\"])\n| order by timestamp desc",
+        "size": 0,
+        "title": "Review runs",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Status",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "ok",
+                    "representation": "success",
+                    "text": "{0}"
+                  },
+                  {
+                    "operator": "Default",
+                    "representation": "2",
+                    "text": "{0}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "Failed",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "colors",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "0",
+                    "representation": "green",
+                    "text": "{0}"
+                  },
+                  {
+                    "operator": "Default",
+                    "representation": "redBright",
+                    "text": "{0}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 1,
+      "name": "tools-hdr",
+      "content": {
+        "json": "### Web search and tools"
+      }
+    },
+    {
+      "type": 3,
+      "name": "web-search",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| where tostring(customDimensions[\"patient_harm.kind\"]) == \"web_search\"\n| summarize Searches = count(), Failures = countif(success == false),\n            P95ms = round(percentile(duration, 95)) by bin(timestamp, {TimeRange:grain})",
+        "size": 0,
+        "title": "Web searches (Tavily)",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "timechart"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "name": "tool-calls",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "dependencies\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\" and name startswith \"execute_tool \"\n| where isnotempty(customDimensions[\"gen_ai.tool.call.id\"])\n| summarize Calls = count(), ToolErrors = countif(success == false),\n            P95ms = round(percentile(duration, 95)) by Tool = tostring(customDimensions[\"gen_ai.tool.name\"])\n| order by Calls desc",
+        "size": 0,
+        "title": "Agent tool calls",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      },
+      "customWidth": "50"
+    },
+    {
+      "type": 1,
+      "name": "web-hdr",
+      "content": {
+        "json": "### Reviewer web UI"
+      }
+    },
+    {
+      "type": 3,
+      "name": "web-ui",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "requests\n| where timestamp {TimeRange} and cloud_RoleName == \"patient-harm\"\n| summarize Requests = count(), Errors5xx = countif(toint(resultCode) >= 500),\n            P95ms = round(percentile(duration, 95)) by Route = name\n| order by Requests desc",
+        "size": 0,
+        "title": "Requests by route",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table"
+      }
+    }
+  ],
+  "fallbackResourceIds": [],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

@@ -217,6 +217,23 @@ def cmd_item_sources(args) -> int:
     return 0
 
 
+def cmd_library_intake(args) -> int:
+    """LIVE (NCBI, Tavily): fetch the sources the items cite into the library tables, uncurated."""
+    from pipelines import pipeline_library_intake
+
+    run = telemetry.current_run()
+    r = pipeline_library_intake.intake(_items(args), run_id=run.run_id if run else None, refetch=args.refetch)
+    print("items: %d   citations: %d   distinct sources: %d   already fetched: %d" % (
+        r.items, r.citations, r.distinct, r.already_fetched))
+    print("fetched now: %s" % (", ".join("%s=%d" % kv for kv in sorted(r.by_status.items())) or "nothing"))
+    if r.by_kind_status:
+        print("by kind: %s" % ", ".join("%s=%d" % kv for kv in sorted(r.by_kind_status.items())))
+    print("open-access full texts: %d   same article or page as another cited source: %d" % (r.full_texts, r.same_as))
+    if r.not_attempted:
+        print("not fetched (by plan): %s" % ", ".join("%s=%d" % kv for kv in sorted(r.not_attempted.items())))
+    return 1 if r.by_status.get("failed") else 0
+
+
 def cmd_check_doses(args) -> int:
     """OFFLINE: dose, unit and reference checks by code only. No model is called."""
     from checks import dose_check, reference_check, restriction_check
@@ -531,6 +548,16 @@ def cmd_db_setup(_args) -> int:
     s = results_store_service.schema()
     print("results tables ready: %s" % ", ".join("[%s].[%s]" % (s, t) for t in (
         "ReviewRun", "ItemReview", "ReviewClaim", "ItemFinding", "ReviewDecision")))
+    from services import source_store_service
+
+    try:
+        source_store_service.create_tables()
+    except Exception as exc:  # noqa: BLE001 - report any database or config error and exit non-zero
+        logger.error("db-setup failed for the library tables: %s: %s", type(exc).__name__, exc)
+        print("FAIL  %s: %s" % (type(exc).__name__, exc))
+        return 1
+    s = source_store_service.schema()
+    print("library tables ready: [%s].[SourceDocument], [%s].[ItemSourceLink]" % (s, s))
     return code
 
 
@@ -554,7 +581,7 @@ def cmd_telemetry_setup(_args) -> int:
 
 # Commands that can call a model or the web; each is one telemetry run.
 LIVE_COMMANDS = ("smoke-test", "extract-claims", "judge-claims", "library-currency-sweep", "web-search-test",
-                 "review-items", "evaluate-items")
+                 "review-items", "evaluate-items", "library-intake")
 # Commands that produce item reviews; their results go to the results store when it is enabled.
 RESULTS_COMMANDS = ("review-items", "evaluate-items")
 
@@ -644,6 +671,13 @@ def main(argv: list[str] | None = None) -> int:
     doses.add_argument("--all", action="store_true", help="every item from the configured source")
     doses.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
     doses.set_defaults(func=cmd_check_doses)
+    intake = sub.add_parser("library-intake", help="LIVE (NCBI PubMed/PMC, Tavily): fetch the sources items cite "
+                                                   "into the library tables, uncurated")
+    intake.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
+    intake.add_argument("--all", action="store_true", help="every item from the configured source")
+    intake.add_argument("--limit", type=int, metavar="N", help="the first N items of the configured source")
+    intake.add_argument("--refetch", action="store_true", help="fetch again even if a source was fetched before")
+    intake.set_defaults(func=cmd_library_intake)
     sources = sub.add_parser("item-sources", help="OFFLINE: classify each item's own references (PubMed, DOI, "
                                                   "book, licensed...) and report what step 7c could fetch")
     sources.add_argument("item_ids", nargs="*", metavar="ITEM_ID")
@@ -705,7 +739,7 @@ def main(argv: list[str] | None = None) -> int:
     dec.set_defaults(func=cmd_record_decision)
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
-    needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items", "item-sources")
+    needs_items = ("extract-claims", "judge-claims", "check-doses", "review-items", "item-sources", "library-intake")
     if args.command == "evaluate-items" and not args.reviews:
         needs_items += ("evaluate-items",)
     if args.command in needs_items:

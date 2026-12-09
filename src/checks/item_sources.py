@@ -18,7 +18,7 @@ before it.
 
 import re
 from collections import Counter
-from urllib.parse import urlparse
+from urllib.parse import unquote_plus, urlparse
 
 from schemas.item_schema import Item
 from schemas.item_source_schema import ItemSource
@@ -26,7 +26,8 @@ from services import web_search_service
 
 _URL = re.compile(r"https?://[^\s<>\"]+", re.I)
 _PMID_URL = re.compile(r"(?:ncbi\.nlm\.nih\.gov/pubmed/|pubmed\.ncbi\.nlm\.nih\.gov/)(\d{4,9})", re.I)
-_PMID_TERM = re.compile(r"(?:ncbi\.nlm\.nih\.gov/pubmed/?|pubmed\.ncbi\.nlm\.nih\.gov/?)\?[^\s<>]*?\bterm=(\d{4,9})\b", re.I)
+_PMID_TERM = re.compile(r"(?:ncbi\.nlm\.nih\.gov/pubmed/?|pubmed\.ncbi\.nlm\.nih\.gov/?)\?[^\s<>]*?\bterm=(\d{4,9})(?=&|$|[\s<>])", re.I)
+_SEARCH_TERM = re.compile(r"(?:ncbi\.nlm\.nih\.gov/pubmed/?|pubmed\.ncbi\.nlm\.nih\.gov/?)\?[^\s<>]*?\bterm=([^&\s<>]+)", re.I)
 _PMID_TEXT = re.compile(r"\bPMID:?\s*(\d{4,9})\b", re.I)
 _PMC = re.compile(r"\b(PMC\d{4,9})\b", re.I)
 _NBK = re.compile(r"\b(NBK\d{3,9})\b", re.I)
@@ -37,7 +38,6 @@ _BOOK = re.compile(r"\bIn:\s|\beds?\.|\bedition\b|\b\d+(?:st|nd|rd|th) ed\b|Red 
 _JOURNAL = re.compile(r"\b(?:19|20)\d{2}\s*(?:[A-Z][a-z]{2}\s*\d{0,2}\s*)?;\s*\d+")
 LICENSED_HOSTS = ("uptodate.com", "clinicalkey.com", "accessmedicine.mhmedical.com", "dynamed.com", "lexicomp.com",
                   "online.lexi.com", "micromedexsolutions.com")
-PUBLIC_SUFFIXES = (".gov", "who.int")
 
 
 def _is_tail(paragraph: str) -> bool:
@@ -102,13 +102,19 @@ def classify(item_id: str, text: str, trusted: list[str] | None = None) -> ItemS
     if doi:
         return ItemSource(**base, kind="doi", plan="fetch", key="doi:" + doi, why="DOI %s" % doi)
     for url in urls:
+        term = _SEARCH_TERM.search(url)
+        if term:  # a PubMed search link, not a page: 7c searches for it and keeps a single match
+            words = unquote_plus(term.group(1)).strip()
+            return ItemSource(**base, kind="journal_article", plan="find", key="text:" + _norm_text(text),
+                              search_term=words, why="a PubMed search link for %r; may be found by searching" % words[:80])
+    for url in urls:
         h = _host(url)
         if _matches(h, LICENSED_HOSTS):
             return ItemSource(**{**base, "host": h}, kind="licensed", plan="curator", key="url:" + _norm_url(url),
                               why="%s is a licensed reference; it cannot be fetched" % h)
     for url in urls:
         h = _host(url)
-        if h.endswith(PUBLIC_SUFFIXES) or _matches(h, trusted):
+        if web_search_service.may_extract_with(url, trusted):
             return ItemSource(**{**base, "host": h}, kind="public_page", plan="fetch", key="url:" + _norm_url(url),
                               why="%s is a public or trusted site" % h)
     if urls:

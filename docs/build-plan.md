@@ -21,7 +21,8 @@
 | 6 | Item dossier and evaluation harness (scoring done in 3c; adds comments and gold-set targets) | Harness reports catch rates on the synthetic set (real targets need the gold set) | |
 | 7a | SQL Server item source: MOCAPeds questions (burned, usable as-is), read-only, HTML to text, `--limit N` | `ItemBank:Source = "sqlserver"` returns the same `Item` contract; Active = real set, Removed + Replaced = test sample; unmappable questions listed, never dropped; unseen images route to a person | Built; live read 2026-12-07 (no AI calls) |
 | 7b | Citation extraction from each question's references (PubMed ids, DOIs, URLs, source type), by code | Coverage report per question, no network calls | Built; run on both sets 2026-12-08 |
-| 7c | Library intake: fetch PubMed abstracts, PMC open-access text and public pages for cited sources, with authority level and provenance; curator tasks for the rest | Fetched sources are labelled uncurated; claims resting only on them go to a person | |
+| 7c-1 | Library intake: fetch PubMed abstracts, PMC open-access text, PubMed search matches and public pages for cited sources, stored uncurated with provenance | Every fetch is recorded (ok, partial, not_found, failed) with its request, sha256 and license; re-runs skip what is done | Built; live on 20 test items 2026-12-08 |
+| 7c-2 | The judge searches and cites fetched sources | Claims resting only on uncurated sources go to a person | |
 | 7d | Pilot on the test sample (Removed + Replaced) against `QuestionRevisionTxn.RevisionReason` | First real catch-rate estimate | |
 
 Order: exam items first (steps 1-4), then comments (step 5).
@@ -254,3 +255,27 @@ Notes
   citations), 11 cite nothing; 58 citations name two different PubMed ids (a data-quality question
   for ABP). Test set: 1,390 items, 86% with a fetchable source. Trust decisions waiting: AAP journal
   hosts (pediatrics.aappublications.org) and abp.org are not on the trusted list yet.
+- Step 7c-1 (library intake): `library-intake` (LIVE: NCBI and, for pages, Tavily extract) classifies
+  each item's citations (7b), keeps the distinct `fetch` sources and PubMed search links, skips
+  those already fetched, and fetches: PubMed records in batches of 200 (title, journal, year,
+  publication types, abstract), upgraded to the PubMed Central open-access full text when there is
+  one; DOIs resolved through PubMed; search links kept only on a single match (noted "confirm it is
+  the cited article"); Bookshelf and public pages through `web_search_service.extract` (trusted
+  sites, or .gov and WHO sites the item itself cites). Results go to
+  `[PatientHarm].[SourceDocument]` (one row per fetch, append-only: status, text and its sha256,
+  license, the request without any key, run id; authority 6, `uncurated`) and
+  `[PatientHarm].[ItemSourceLink]` (one row per citation per run). `services/ncbi_service.py` sends
+  only identifiers with the tool name `abp-reference-checker` and `NCBI:Email`, spaces requests
+  from when the last one ended (3 a second, 10 with `NCBI:ApiKey`) and retries 429/5xx. An unusable
+  store or a missing email stops intake before any request; a failed request is stored as failed
+  and retried next run; the command exits 1 if anything failed. Live 2026-12-08 on the first 20
+  test items: 38 distinct sources, 21 ok (6 open-access full texts), 4 partial (no abstract, no
+  open full text, a 131-character Bookshelf landing page), 2 not found (search links with several
+  or no matches), 10 left for a curator. The two search matches were checked by hand: both are the
+  cited articles. A first run with a parsing bug (a year read as a PubMed id) was deleted.
+  Review changes (2026-12-09): a search match is stored partial (unconfirmed until a person checks
+  it); a retracted article or retraction notice is partial with the reason; when PubMed answers but
+  PMC full text fails, the abstract is kept as partial with RetryNextRun so the next run tries again;
+  NCBI batches run one after another and a failed batch loses only its own ids; two cited sources
+  that are the same article or page (same PMID, PMC id or address) are each stored, the later ones
+  with SameSourceAs naming the first within the run. The 20 test items were refetched under these rules.
