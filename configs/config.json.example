@@ -49,6 +49,8 @@
 
     // Claims judged in parallel.
     "Pipeline": {
+        // Rate each wrong answer's harm if a physician chose it (recorded, never item risk). Off by default.
+        "DistractorHarm": false,
         "MaxWorkers": 4,
         // A patient-detail claim is judged anyway if it shares this many words with a current document.
         "ScenarioBackstopMinTerms": 3
@@ -87,6 +89,9 @@
         "ApiKey": ""
     },
     "Library": {
+        // The synthetic library is for the synthetic items only; a review of real items (ItemBank:Source
+        // sqlserver) refuses it. Use "" (no curated library: the item's own references and trusted
+        // websites only) until a real curated library exists.
         "Path": "data/raw/synthetic/library.json",
         "SearchLimit": 5,
         "AsOf": "",

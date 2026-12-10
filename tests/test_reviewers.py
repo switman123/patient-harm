@@ -218,9 +218,17 @@ def test_an_item_where_everything_agrees_is_logged_not_called_safe():
 # --- blind answers and omissions ---------------------------------------------------------------
 
 @pytest.mark.parametrize("answers,route,text", [
-    ([blind("reviewer_a", "A"), blind("reviewer_b", "B")], "urgent_physician", "reviewer_b chose B, not the key A"),
-    ([blind("reviewer_a", "A"), blind("reviewer_b", "B", confidence="medium")], "urgent_physician",
-     "reviewer_b chose B"),
+    ([blind("reviewer_a", "A"), blind("reviewer_b", "B")], "standard_sme",
+     "reviewer_b chose B, not the key A (high confidence)"),
+    ([blind("reviewer_a", "A"), blind("reviewer_b", "B", confidence="medium")], "standard_sme",
+     "the other reviewer(s) chose the key"),
+    ([blind("reviewer_a", "C"), blind("reviewer_b", "B", confidence="medium")], "urgent_physician",
+     "another reviewer also rejected the key"),
+    ([blind("reviewer_a", "C", confidence="low"), blind("reviewer_b", "B")], "urgent_physician",
+     "another reviewer also rejected the key"),
+    ([blind("reviewer_a", None, outcome="failed"), blind("reviewer_b", "B")], "urgent_physician",
+     "no other reviewer answered"),
+    ([blind("reviewer_b", "B")], "urgent_physician", "no other reviewer answered"),
     ([blind("reviewer_a", "A"), blind("reviewer_b", "B", confidence="low")], "standard_sme",
      "reviewer_b chose B, not the key A (low confidence)"),
     ([blind("reviewer_a", "B", confidence="low"), blind("reviewer_b", "B", confidence="low")], "urgent_physician",

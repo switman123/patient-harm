@@ -25,6 +25,7 @@ BASE_TEST_CONFIG = {
     "Library": {"Path": str(SYNTHETIC / "library.json")},
     "Evaluation": {"ExpectedFindingsPath": str(SYNTHETIC / "expected_findings.json")},
     "LogDirectory": "logs",
+    "Pipeline": {"DistractorHarm": True},  # the default is off; tests that need it off set it
 }
 
 

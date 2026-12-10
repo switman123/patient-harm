@@ -57,7 +57,8 @@ patient-harm/
 │   │                          decision_service (people's decisions on stored reviews; the queue),
 │   │                          sqlserver_service (the one place SQL Server connections are opened)
 │   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md,
-│   │                          03_blind_answer.md, 04_harm_review.md
+│   │                          03_blind_answer.md, 04_harm_review.md, 04_harm_review_distractor_harm.md
+│   │                          (appended only with Pipeline:DistractorHarm on)
 │   └── utils/
 │       ├── config_loader.py   the `config` singleton; the only reader of CONFIG_DIR
 │       ├── html_text.py       item bank HTML -> the text models and code checks review (tables, units)

@@ -6,7 +6,7 @@ the judge found, already checked word for word by code, and code's dose and age 
 it grades harm rather than re-searching or redoing arithmetic. Severity anchors and problem
 types come from configs/rubric.json so the committee's wording reaches the model unchanged.
 
-Each reviewer also rates every distractor's harm if chosen: what would happen to a patient if a
+With `Pipeline:DistractorHarm` on (default off), each reviewer also rates every distractor's harm if chosen: what would happen to a patient if a
 physician picked that wrong option and acted on it. That is separate from the claim rating (a
 wrong distractor is the item working) and is recorded, never added to item risk
 (checks/distractor_harm.py).
@@ -17,6 +17,7 @@ How two ratings become one route is code (checks/routing.py), never a model.
 import hashlib
 import json
 
+from checks import distractor_harm
 from schemas.claim_schema import Claim
 from schemas.item_schema import Item
 from schemas.judgement_schema import ClaimJudgement
@@ -26,10 +27,13 @@ from utils.prompt_loader import load_prompt
 from utils.usage_tracker import UsageTracker
 
 PROMPT_NAME = "04_harm_review"
+DISTRACTOR_PROMPT_NAME = "04_harm_review_distractor_harm"
 
 
 def system_prompt() -> str:
-    return load_prompt(PROMPT_NAME)
+    """The harm review prompt, plus the distractor harm instruction when Pipeline:DistractorHarm is on."""
+    base = load_prompt(PROMPT_NAME)
+    return "%s\n\n%s" % (base, load_prompt(DISTRACTOR_PROMPT_NAME)) if distractor_harm.enabled() else base
 
 
 def prompt_sha256() -> str:
@@ -44,7 +48,7 @@ def output_schema(claims: list[Claim], item: Item | None = None) -> dict:
     rubric = rubric_service.load_rubric()
     severity = {"type": "integer", "enum": [0, 1, 2, 3, 4]}
     options = distractors(item) if item else []
-    return {
+    schema = {
         "type": "object",
         "properties": {
             "ratings": {
@@ -94,6 +98,10 @@ def output_schema(claims: list[Claim], item: Item | None = None) -> dict:
         "required": ["ratings", "omissions", "distractor_harm"],
         "additionalProperties": False,
     }
+    if not distractor_harm.enabled():
+        del schema["properties"]["distractor_harm"]
+        schema["required"].remove("distractor_harm")
+    return schema
 
 
 def _evidence(judgement: ClaimJudgement | None) -> dict:
@@ -118,7 +126,7 @@ def user_message(item: Item, claims: list[Claim], judgements: dict[str, ClaimJud
     rubric = rubric_service.load_rubric()
     payload = {
         "item": {"stem": item.stem, "options": item.options, "key": item.key, "rationale": item.rationale,
-                 "distractors": distractors(item)},
+                 **({"distractors": distractors(item)} if distractor_harm.enabled() else {})},
         "claims": [{"claim_id": c.id, "part": c.part, "option": c.option, "role": c.role, "kind": c.kind,
                     "proposition": c.proposition, **_evidence(judgements.get(c.id))} for c in claims],
         "code_findings": code_findings,

@@ -5,6 +5,13 @@ schemas/library_schema.py, and served read-only. Search excludes retired guidanc
 caller asks for it explicitly, because the plan forbids citing retired guidance as current;
 the judge asks for retired documents only to recognise an "expired" claim.
 
+The synthetic library (`"synthetic": true`) is invented documents written for the synthetic
+items. It must never judge real items: an invented "policy statement" cited against a MOCAPeds
+question would look like verified evidence. `check_fits_items` refuses that pairing before a
+review starts. With `Library:Path` empty there is no curated library: every claim is judged
+against the item's own fetched references and trusted websites only, and is `not_found` in the
+library, so nothing is ever labelled verified by a library passage that does not exist.
+
 Search is plain keyword overlap. That is enough for the synthetic library; a real library
 would put a proper index behind the same function without changing the tools above it.
 """
@@ -19,6 +26,12 @@ from utils.config_loader import config
 
 DEFAULT_LIBRARY_PATH = "data/raw/synthetic/library.json"
 DEFAULT_SEARCH_LIMIT = 5
+NO_LIBRARY = Library(library_version="none", notice="No curated library is configured (Library:Path is empty).",
+                     documents=[])
+
+
+class LibraryConfigError(Exception):
+    """The configured library cannot be used for the configured items."""
 
 _STOPWORDS = frozenset(
     "a an and are as at be by for from has have in is it its of on or should that the this to was "
@@ -31,7 +44,17 @@ def _load(path: str) -> Library:
 
 
 def load_library() -> Library:
-    return _load(config.get("Library:Path", DEFAULT_LIBRARY_PATH))
+    path = str(config.get("Library:Path", DEFAULT_LIBRARY_PATH) or "").strip()
+    return _load(path) if path else NO_LIBRARY
+
+
+def check_fits_items(item_source: str) -> None:
+    """Refuse the synthetic library for any item source but the synthetic JSON items."""
+    if item_source != "json" and load_library().synthetic:
+        raise LibraryConfigError(
+            "Library:Path is the synthetic library (%s), which must not judge real items from ItemBank:Source=%s; "
+            "set Library:Path to \"\" (no curated library) or to a real curated library"
+            % (load_library().library_version, item_source))
 
 
 def library_version() -> str:

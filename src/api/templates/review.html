@@ -17,7 +17,8 @@
   <p>Reviewed {{ r.ReviewedAtUtc | dt }} against library {{ r.LibraryVersion or "-" }}.
     {{ r.ClaimCount }} claims ({{ r.JudgedCount }} judged, {{ r.UncheckedCount }} not judged),
     <span class="{% if r.FailedStepCount %}warn{% endif %}">{{ r.FailedStepCount }} failed step(s)</span>,
-    {{ r.HarmfulDistractorCount }} harmful distractor(s).</p>
+    {% if distractor_harm_evaluated %}{{ r.HarmfulDistractorCount }} harmful distractor(s).{% else %}wrong answers not
+    rated for harm if chosen (Pipeline:DistractorHarm off).{% endif %}</p>
   {% set reasons = r.ReasonsJson | fromjson %}
   {% if reasons %}<ul class="reasons">{% for reason in reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
   {% if r.Risk is none %}<p class="hint">Risk not rated: no claim has a known severity yet. This is not a finding of "no harm".</p>{% endif %}

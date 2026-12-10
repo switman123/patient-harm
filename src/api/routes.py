@@ -76,6 +76,7 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
     logger.info("review %s (%s v%s) shown to %s", review_id, r["ItemId"], r["ItemVersion"], _client(request))
     return _page(request, "review.html", status_code=status_code, d=d, r=r, item=item, by_option=by_option,
                  item_sources=item_sources, concerns=concerns, concerns_rebuilt=rebuilt,
+                 distractor_harm_evaluated=stored.get("distractor_harm_evaluated", True),
                  settings=settings, allowed_roles=allowed, csrf=csrf_token(review_id),
                  form=form or DecisionForm(), problems=problems or [], recorded=recorded)
 

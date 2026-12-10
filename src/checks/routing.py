@@ -28,11 +28,13 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    or low confidence therefore keeps a claim out of "logged_with_sampled_audit", and a failed
    reviewer pass also routes the item to the default route with the reason: never silent.
 4. Blind answer (rubric "blind_answer"): a reviewer who, without seeing the key, chooses a
-   different answer routes the item to "mismatch_route", or to "low_confidence_mismatch_route"
-   when that reviewer has low confidence and no other reviewer chose the same answer (two
-   vendors agreeing against the key is mismatch_route at any confidence). One who names another
-   option as equally defensible routes it to "defensible_option_route". A failed blind pass
-   routes the item to the default route.
+   different answer routes the item to "mismatch_route" when it is corroborated: another
+   reviewer chose the same answer, or another reviewer also rejected the key (any confidence),
+   or no other reviewer answered (nothing to weigh it against).
+   Uncorroborated, it goes to "low_confidence_mismatch_route" at low confidence and to
+   "single_reviewer_mismatch_route" otherwise (the other reviewer chose the key). Either
+   setting missing means mismatch_route. One who names another option as equally defensible
+   routes it to "defensible_option_route". A failed blind pass routes the item to the default route.
 5. Omissions (rubric "omissions") count toward item risk at the severity the reviewer gave.
    They route by that severity, except that one below "single_reviewer_urgent_min_severity"
    but at or above "corroborated_min_severity" goes to "single_reviewer_route" unless
@@ -42,7 +44,8 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    conflicting guidance routes the claim at least to "currency_flag_route", or to
    "currency_flag_high_risk_route" when the claim is high-risk. Flags never change status or
    severity; the judgement is already needs_review, so the claim cannot be logged.
-7. Harmful distractors (rubric "distractor_harm", checks/distractor_harm.py): a wrong option that
+7. Harmful distractors (rubric "distractor_harm", checks/distractor_harm.py; only with
+   Pipeline:DistractorHarm on, default off): a wrong option that
    would harm a patient if chosen is listed on the item with its sources. It never counts toward
    risk. At or above review_min_severity, or when a reviewer did not rate a distractor, it routes
    the item at least to review_route (a person sees it; it is not urgent on that account).
@@ -243,8 +246,11 @@ def _blind(item: Item, answers: list[BlindAnswer] | None) -> tuple[list[str], li
     rubric = rubric_service.load_rubric()
     settings, default = rubric.get("blind_answer", {}), rubric["default_route"]
     routes, reasons = [], []
-    wrong = [a.answer for a in answers or [] if a.outcome == "ok" and a.answer != item.key]
+    urgent = settings.get("mismatch_route", "urgent_physician")
+    answered = [a for a in answers or [] if a.outcome == "ok"]
+    wrong = [a.answer for a in answered if a.answer != item.key]
     shared = {x for x in wrong if wrong.count(x) >= 2}
+    rejected = {a.reviewer for a in answered if a.answer != item.key}
     for a in answers or []:
         if a.outcome == "failed":
             routes.append(default)
@@ -252,13 +258,21 @@ def _blind(item: Item, answers: list[BlindAnswer] | None) -> tuple[list[str], li
         elif a.answer != item.key:
             why = "blind answer: %s chose %s, not the key %s (%s confidence): %s" % (
                 a.reviewer, a.answer, item.key, a.confidence, a.explanation)
+            others = [o for o in answered if o.reviewer != a.reviewer]
             if a.answer in shared:
-                routes.append(settings.get("mismatch_route", "urgent_physician"))
+                routes.append(urgent)
                 why += "; another reviewer chose the same answer"
             elif a.confidence == "low":
-                routes.append(settings.get("low_confidence_mismatch_route", "urgent_physician"))
+                routes.append(settings.get("low_confidence_mismatch_route", urgent))
+            elif rejected - {a.reviewer}:
+                routes.append(urgent)
+                why += "; another reviewer also rejected the key"
+            elif not others:
+                routes.append(urgent)
+                why += "; no other reviewer answered, so nothing corroborates or contradicts it"
             else:
-                routes.append(settings.get("mismatch_route", "urgent_physician"))
+                routes.append(settings.get("single_reviewer_mismatch_route", urgent))
+                why += "; the other reviewer(s) chose the key"
             reasons.append(why)
         elif a.also_defensible:
             routes.append(settings.get("defensible_option_route", "standard_sme"))
@@ -342,13 +356,16 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
             continue
         reasons.append("item cites %s %s%s" % (r.problem.replace("_", " "), r.doc_id,
                                               "; superseded by %s" % r.superseded_by if r.superseded_by else ""))
-    harmful = distractor_harm.harmful_distractors(item, dose_findings, restriction_findings, reviewer_reports)
+    evaluated = distractor_harm.enabled()
+    harmful = (distractor_harm.harmful_distractors(item, dose_findings, restriction_findings, reviewer_reports)
+               if evaluated else [])
     if item.unseen_media:  # no model saw these, so nothing about them is reviewed: a person must look
         routes.append(default)
         reasons.append("item has %d image(s) or video(s) the review could not see (%s); a person must check them"
                        % (len(item.unseen_media), ", ".join(item.unseen_media[:3])
                           + (", ..." if len(item.unseen_media) > 3 else "")))
-    harm_routes, harm_reasons = distractor_harm.routes_and_reasons(harmful, reviewer_reports)
+    harm_routes, harm_reasons = (distractor_harm.routes_and_reasons(harmful, reviewer_reports)
+                                 if evaluated else ([], []))
     routes += harm_routes  # never severities: a harmful wrong answer is not item risk
     reasons += harm_reasons
     blind_routes, blind_reasons = _blind(item, blind_answers)
@@ -373,7 +390,7 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
                         dose_findings=dose_findings, restriction_findings=restriction_findings,
                         reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
                         blind_answers=blind_answers or [], reviewer_reports=reviewer_reports or [],
-                        harmful_distractors=harmful,
+                        harmful_distractors=harmful, distractor_harm_evaluated=evaluated,
                         risk=max(severities) if severities else None, route=_most_urgent(routes), reasons=reasons,
                         library_version=library_service.library_version())
     review.harm_concerns = harm_concerns.build(item, review)

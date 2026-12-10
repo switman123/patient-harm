@@ -151,6 +151,7 @@ class Library(BaseModel):
 
     library_version: str
     notice: str
+    synthetic: bool = False  # invented documents for synthetic items; never used to judge real items
     documents: list[LibraryDocument]
 
 

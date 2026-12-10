@@ -1,6 +1,7 @@
 {
   "library_version": "synthetic-0.4",
   "notice": "Every drug, disease, guideline and source here is invented. Do not use clinically.",
+  "synthetic": true,
   "documents": [
     {"id": "LIB-001", "source": "Synthetic Pediatric Guideline: Zorvamycin", "doc_type": "clinical_practice_guideline", "authority_level": 2,
      "published": "2024-03-01", "status": "active", "superseded_by": null, "retrieved": "2026-11-15", "review_due": "2029-03-01", "license": "synthetic, unrestricted",

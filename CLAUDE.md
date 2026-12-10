@@ -68,4 +68,6 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
   MOCAPeds via `services/mocapeds_item_service.py`, read-only). MOCAPeds questions are burned, so they may be
   reviewed as-is, but real item text still never goes into the repo; tests use invented rows.
   `ItemBank:SqlServer:Set`: `active` (real set) or `test` (Removed + Replaced, the test sample).
+  The synthetic library (`"synthetic": true`) never judges real items: a review with `ItemBank:Source`
+  `sqlserver` refuses it before any model call. `Library:Path` `""` means no curated library yet.
 - Claude writes the code and explains each step. Stop after each step for review.

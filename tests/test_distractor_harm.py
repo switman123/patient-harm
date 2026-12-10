@@ -121,3 +121,38 @@ def test_without_the_rubric_section_the_defaults_apply(monkeypatch):
     monkeypatch.setattr(rubric_service, "load_rubric", lambda: base)
     assert distractor_harm.settings() == (1, 3, "standard_sme")
     assert review("ITEM-001").route == "standard_sme"
+
+
+# --- the switch: Pipeline:DistractorHarm (default off) ------------------------------------------
+
+def test_with_the_switch_off_reviewers_are_not_asked_and_nothing_is_listed_or_routed(set_config):
+    from agents import harm_reviewer_agent
+    set_config({"Pipeline": {"DistractorHarm": False}})
+    item = item_bank_service.get_item("ITEM-002")
+    schema = harm_reviewer_agent.output_schema([], item)
+    assert "distractor_harm" not in schema["properties"] and "distractor_harm" not in schema["required"]
+    assert "distractor_harm" not in harm_reviewer_agent.system_prompt()
+    assert "distractors" not in harm_reviewer_agent.user_message(item, [], {}, [])
+    on = harm_reviewer_agent.prompt_sha256()
+    set_config({"Pipeline": {"DistractorHarm": True}})
+    assert "distractor_harm" in harm_reviewer_agent.system_prompt() and harm_reviewer_agent.prompt_sha256() != on
+
+
+def test_with_the_switch_off_code_and_reviewer_harm_is_not_listed_or_routed(set_config):
+    set_config({"Pipeline": {"DistractorHarm": False}})
+    r = review("ITEM-001", [rated("reviewer_a", ("B", 4)), rated("reviewer_b", unrated=["C"])])
+    assert r.harmful_distractors == [] and r.distractor_harm_evaluated is False
+    assert not any("harmful distractor" in x or "harm if chosen" in x for x in r.reasons)
+    assert not any(c.concern_type == "harmful_distractor" for c in r.harm_concerns)
+    assert any(f.part == "distractor" for f in r.dose_findings)  # code's dose arithmetic is still recorded
+
+
+def test_the_default_is_off(isolated_config, set_config):
+    from conftest import BASE_TEST_CONFIG
+    from utils.config_loader import Config
+    without = {k: v for k, v in BASE_TEST_CONFIG.items() if k != "Pipeline"}
+    (isolated_config / "config.json").write_text(json.dumps(without), encoding="utf-8")
+    Config._instance = None
+    assert distractor_harm.enabled() is False
+    set_config({"Pipeline": {"DistractorHarm": True}})
+    assert distractor_harm.enabled() is True

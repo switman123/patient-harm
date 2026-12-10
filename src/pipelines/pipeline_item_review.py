@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from agents import blind_answer_agent, claim_extraction_agent, claim_judge_agent, harm_reviewer_agent
 from checks.citation_check import build_judgement
-from checks import dose_check, reference_check, restriction_check, routing
+from checks import distractor_harm, dose_check, reference_check, restriction_check, routing
 from checks.claim_validation import build_claim_set
 from checks.reviewer_validation import build_blind_answer, build_reviewer_report
 from schemas.claim_schema import Claim, ClaimSet
@@ -47,7 +47,7 @@ from schemas.review_schema import DoseFinding, ItemReview, RestrictionFinding, U
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from schemas.item_schema import Item
 from schemas.library_schema import FetchedSource
-from services import library_service, rubric_service, source_store_service, web_search_service
+from services import item_bank_service, library_service, rubric_service, source_store_service, web_search_service
 from tools.library_tools import ToolSession
 from utils import llm_clients, telemetry
 from utils.config_loader import config
@@ -241,7 +241,8 @@ def _harm_review(item: Item, claims: list[Claim], judgements: list[ClaimJudgemen
         return ReviewerReport(reviewer=reviewer, model=model, outcome="failed", prompt_sha256=sha,
                               unrated_claim_ids=[c.id for c in claims],
                               problems=["call failed (%s): %s" % (type(exc).__name__, exc)])
-    report = build_reviewer_report(claims, reviewer, raw, model, sha, harm_reviewer_agent.distractors(item))
+    report = build_reviewer_report(claims, reviewer, raw, model, sha,
+                                   harm_reviewer_agent.distractors(item) if distractor_harm.enabled() else None)
     if report.problems:
         logger.warning("harm review by %s for %s: %s", reviewer, item.id, "; ".join(report.problems))
     return report
@@ -287,6 +288,7 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
 def review_items(items: list[Item], tracker: UsageTracker, on_review=None) -> list[ItemReview]:
     """Review each item in turn. `on_review(item, review)` is called as soon as each item is done
     (the results store saves it then, so a run that stops part way keeps what it finished)."""
+    library_service.check_fits_items(item_bank_service.source())  # before any model call
     extract_client = llm_clients.get_llm_client(claim_extraction_agent.AGENT)
     judge_client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
     reviewers = reviewer_clients()

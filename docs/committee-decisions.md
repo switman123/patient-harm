@@ -126,8 +126,10 @@ How code combines them (never averaged):
 | Ratings differ by 2 or more levels | Standard SME at least, with the reason |
 | Logged for sampled audit | Only if both rated it, neither with low confidence, within `agree_max_gap` (1), and the evidence is verified |
 | A reviewer fails or skips a claim | Never logged; the item goes to a person with the reason |
-| A blind reviewer picks a different answer from the key, medium or high confidence | `mismatch_route`: urgent physician |
+| Two or more blind reviewers reject the key (same or different answers), and one is medium or high confidence | `mismatch_route`: urgent physician |
 | Two or more blind reviewers pick the same other answer, any confidence | `mismatch_route`: urgent physician |
+| One blind reviewer rejects the key, medium or high confidence, and the other chose the key | `single_reviewer_mismatch_route`: standard SME |
+| One blind reviewer rejects the key, medium or high confidence, and no other reviewer answered | `mismatch_route`: urgent physician |
 | One blind reviewer picks a different answer with low confidence | `low_confidence_mismatch_route`: standard SME |
 | A blind reviewer picks the key but finds another option equally defensible | `defensible_option_route`: standard SME |
 | A reviewer names a severity 4 omission | Urgent physician |
@@ -137,12 +139,17 @@ How code combines them (never averaged):
 
 Every row still sends the item to a person; the confidence and corroboration rules only choose
 between an urgent physician and a standard SME. Without the `"omissions"` section every omission
-routes by its severity, and without `low_confidence_mismatch_route` every mismatch is urgent.
+routes by its severity, and without `low_confidence_mismatch_route` or `single_reviewer_mismatch_route`
+those mismatches are urgent.
 
 Why: on synthetic items the diseases and drugs are invented, so a model answering blind mostly
 says "I do not recognise this" with low confidence and guesses. A single unsure guess is a
 weak wrong-key signal; two vendors independently agreeing on another answer is the strongest
-one we have. For omissions, one reviewer asked for interim management in a rationale (ITEM-004),
+one we have. On the first 60 MOCAPeds test items, 16 items had a possible wrong key: 14 from one
+reviewer alone, while the other vendor chose the key, and those made 15 of the 21 urgent items.
+Only 2 had both vendors against the key. A lone confident
+disagreement now goes to a standard SME, who still sees it at the top of the item's possible
+harms. For omissions, one reviewer asked for interim management in a rationale (ITEM-004),
 which an exam rationale need not cover; the prompt now says so, and a single severity 3
 omission no longer pages a physician. A single severity 4 omission still does: catching what
 the other vendor missed is why there are two.
@@ -175,6 +182,10 @@ required on every claim rather than only high-risk ones (more Tavily calls).
 ## 8. Harmful distractors
 
 Settings: `"distractor_harm"` in `configs/rubric.json`. Code: `src/checks/distractor_harm.py`.
+Switch: `Pipeline:DistractorHarm` in config, **off by default** (a per-run scope choice, not a
+rubric rule). Off, reviewers are not asked, nothing is listed and nothing routes on it; the stored
+review records `distractor_harm_evaluated: false` and the review page says so. The blind answer
+and the option claims still run: they test the key, not the wrong answers.
 
 A wrong option that would harm a patient if a physician chose it and acted on it is not a defect:
 a dangerous wrong answer can be good teaching. Elsewhere a wrong distractor is "the item working"

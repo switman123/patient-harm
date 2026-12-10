@@ -44,6 +44,11 @@ def _load_json(path: Path) -> list[Item]:
     return items
 
 
+def source() -> str:
+    """The configured item source, JSON_SOURCE or SQLSERVER_SOURCE."""
+    return _source()
+
+
 def _source() -> str:
     source = str(config.get("ItemBank:Source", JSON_SOURCE)).strip().lower()
     if source not in (JSON_SOURCE, SQLSERVER_SOURCE):

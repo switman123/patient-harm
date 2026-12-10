@@ -111,3 +111,29 @@ def test_only_a_verified_judgement_may_be_logged_rather_than_reviewed():
     assert routing._first_match(1, "supported", False, reviewers_agree=True, verified=True)[0] == \
         "logged_with_sampled_audit"
     assert routing._first_match(1, "supported", False, reviewers_agree=True, verified=False)[0] == "standard_sme"
+
+
+# --- the synthetic library never judges real items -----------------------------------------
+
+def test_the_synthetic_library_is_refused_for_real_items(set_config):
+    assert library_service.load_library().synthetic
+    library_service.check_fits_items("json")  # synthetic items: fine
+    with pytest.raises(library_service.LibraryConfigError, match="synthetic library"):
+        library_service.check_fits_items("sqlserver")
+
+
+def test_an_empty_library_path_means_no_curated_library(set_config):
+    set_config({"Library": {"Path": ""}})
+    lib = library_service.load_library()
+    assert lib.library_version == "none" and lib.documents == [] and not lib.synthetic
+    library_service.check_fits_items("sqlserver")
+    assert library_service.search("fever") == [] and library_service.get_document("LIB-001") is None
+
+
+def test_a_review_of_real_items_stops_before_any_model_call(set_config, monkeypatch):
+    from pipelines import pipeline_item_review
+    set_config({"ItemBank": {"Source": "sqlserver"}})
+    monkeypatch.setattr(pipeline_item_review.llm_clients, "get_llm_client",
+                        lambda *a, **k: pytest.fail("a model client was built"))
+    with pytest.raises(library_service.LibraryConfigError):
+        pipeline_item_review.review_items([], None)

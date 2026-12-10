@@ -171,6 +171,7 @@ class ItemReview(BaseModel):
     blind_answers: list[BlindAnswer] = Field(default_factory=list)
     reviewer_reports: list[ReviewerReport] = Field(default_factory=list)
     harmful_distractors: list[HarmfulDistractor] = Field(default_factory=list)  # never part of risk
+    distractor_harm_evaluated: bool = True  # Pipeline:DistractorHarm; reviews stored before the switch evaluated it
     risk: int | None = None              # worst known severity; None means not yet rated, never "safe"
     route: Route                         # the most urgent route among the claims and item findings
     reasons: list[str] = Field(default_factory=list)

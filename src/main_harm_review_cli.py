@@ -20,7 +20,7 @@ import logging
 import sys
 from datetime import datetime
 
-from services import item_bank_service
+from services import item_bank_service, library_service
 from utils import telemetry
 from utils.config_loader import config
 
@@ -760,8 +760,9 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging()
     try:
         return run_command(args, argv)
-    except item_bank_service.ItemSourceError as exc:
+    except (item_bank_service.ItemSourceError, library_service.LibraryConfigError) as exc:
         logger.error("%s", exc)
+        print("not configured: %s" % exc, file=sys.stderr)
         return 2
 
 

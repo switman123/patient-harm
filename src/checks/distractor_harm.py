@@ -15,16 +15,27 @@ review_min_severity is needs_review and routes the item at least to review_route
 sees it, but it is never paged as urgent on that account. An option listed at or above
 list_min_severity but below review_min_severity is recorded only. A reviewer that ran but did
 not rate a distractor leaves that option's harm unknown, which also routes to review_route.
+
+The whole evaluation is a per-run scope choice, `Pipeline:DistractorHarm` (default off): when
+off, reviewers are not asked, nothing is listed and nothing routes on it. The blind answer and
+the option claims still run, because they test whether the key is right, not whether a wrong
+answer is harmful. Each stored review records whether it was evaluated.
 """
 
 from schemas.item_schema import Item
 from schemas.review_schema import DistractorHarmSource, DoseFinding, HarmfulDistractor, RestrictionFinding
 from schemas.reviewer_schema import ReviewerReport
 from services import rubric_service
+from utils.config_loader import config
 
 DEFAULT_LIST_MIN_SEVERITY = 1
 DEFAULT_REVIEW_MIN_SEVERITY = 3
 DEFAULT_REVIEW_ROUTE = "standard_sme"
+
+
+def enabled() -> bool:
+    """Pipeline:DistractorHarm: rate the wrong options' harm if chosen (default off)."""
+    return bool(config.get("Pipeline:DistractorHarm", False))
 
 
 def settings() -> tuple[int, int, str]:
