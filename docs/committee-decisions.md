@@ -190,3 +190,21 @@ with severity 0. ABP still needs to know which items contain one, so it is recor
 
 Decisions needed: the review threshold (3 now; 1 would send nearly every dosing item to a
 person); whether an underdose (no or delayed treatment) should count the same as an overdose.
+
+## 9. Claims the library does not address
+
+Settings: `"routing" > "content_specialist"` in `configs/rubric.json`. Code: `src/checks/routing.py`.
+
+On the first 10 real (MOCAPeds test set) items, 219 of 226 judged claims were `not_found`: the
+library does not cover those topics yet and most item references are textbooks. Sending each one to
+a content specialist produced about 20 claims per item, mostly noise (chosen 2026-12-09).
+
+| Situation | Draft rule |
+| --- | --- |
+| `not_found` and any concern: a reviewer severity of 1 or more, reviewers who did not both rate it with confidence (low confidence counts), a high-risk signal, a judgement that is not verified, or a web currency flag | content_specialist, as before |
+| `not_found` and none of those | logged_with_sampled_audit (`without_concern_route`), with the reason "library does not address it ... no reviewer or code concern" |
+| The item | Lists how many claims were logged this way; takes the most urgent route of everything else |
+
+On those 10 items: 207 claims to a content specialist became 72; no item's route changed.
+`only_with_concern: false` restores the old rule. Decision needed: whether the committee accepts
+logging unsupported claims that nobody raised a concern about, and the audit sample rate for them.

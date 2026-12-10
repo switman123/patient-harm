@@ -143,6 +143,58 @@ def test_failed_or_silent_reviewer_keeps_the_claim_from_being_logged_and_says_wh
     assert silent.route == "standard_sme" and any("reviewer_b did not rate" in x for x in silent.reasons)
 
 
+# --- a claim the library does not address -------------------------------------------------------
+
+def both_rate(c, a=(0, "high"), b=(0, "high")):
+    return report("reviewer_a", (c.id, "none", a[0], a[1])), report("reviewer_b", (c.id, "none", b[0], b[1]))
+
+
+def test_unsupported_claim_with_no_concern_is_logged_with_its_reason():
+    c = claim()
+    r = route(c, *both_rate(c), status="not_found")
+    assert r.route == "logged_with_sampled_audit" and r.reasons[0] == routing.NO_COVERAGE_LOGGED
+    assert "library does not address it" in r.reasons[0]   # never read as "fine"
+
+
+@pytest.mark.parametrize("why,c,ratings,judgement", [
+    ("a reviewer rated it 1", claim(), ((1, "high"), (0, "high")), "verified"),
+    ("low confidence", claim(), ((0, "low"), (0, "high")), "verified"),
+    ("a high-risk signal (the keyed answer)", claim(part="key", option="A"), ((0, "high"), (0, "high")), "verified"),
+    ("judgement not verified", claim(), ((0, "high"), (0, "high")), "needs_review"),
+])
+def test_unsupported_claim_with_any_concern_still_goes_to_a_content_specialist(why, c, ratings, judgement):
+    j = ClaimJudgement(claim_id=c.id, item_id=c.item_id, outcome=judgement, status="not_found")
+    r = routing.route_claim(c, j, [], [], list(both_rate(c, *ratings)))
+    assert r.route == "content_specialist", why
+
+
+def test_unsupported_claim_with_no_reviewers_still_goes_to_a_person():
+    c = claim()
+    assert routing.route_claim(c, verified(c, "not_found"), []).route == "content_specialist"
+
+
+def test_unsupported_claim_routing_can_be_switched_back(monkeypatch):
+    from services import rubric_service
+
+    rubric = json.loads(json.dumps(rubric_service.load_rubric()))
+    rubric["routing"]["content_specialist"]["only_with_concern"] = False
+    monkeypatch.setattr(rubric_service, "load_rubric", lambda: rubric)
+    c = claim()
+    assert route(c, *both_rate(c), status="not_found").route == "content_specialist"
+
+
+def test_item_counts_its_logged_unsupported_claims():
+    c1, c2 = claim(1), claim(2)
+    item = item_bank_service.get_item("ITEM-004")
+    cs = ClaimSet(item_id="ITEM-004", item_version=1, status="ok", claims=[c1, c2])
+    reports = [report("reviewer_a", (c1.id, "none", 0, "high"), (c2.id, "none", 0, "high")),
+               report("reviewer_b", (c1.id, "none", 0, "high"), (c2.id, "none", 0, "high"))]
+    r = routing.review_item(item, cs, [verified(c1, "not_found"), verified(c2, "not_found")], [], [], [], [],
+                            [blind("reviewer_a", "A"), blind("reviewer_b", "A")], reports)
+    assert any(x.startswith("2 claim(s) the library does not address") for x in r.reasons)
+    assert r.route == "logged_with_sampled_audit"
+
+
 def review(item_id, claims, reports=None, answers=None):
     item = item_bank_service.get_item(item_id)
     cs = ClaimSet(item_id=item_id, item_version=1, status="ok", claims=claims)

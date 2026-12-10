@@ -46,6 +46,12 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    would harm a patient if chosen is listed on the item with its sources. It never counts toward
    risk. At or above review_min_severity, or when a reviewer did not rate a distractor, it routes
    the item at least to review_route (a person sees it; it is not urgent on that account).
+8. Unsupported claims with no concern (rubric "content_specialist": only_with_concern). A claim
+   the library does not address (not_found) goes to a content specialist only when something else
+   raises a concern: a reviewer severity of 1+, reviewers not agreeing (unrated, failed or low
+   confidence), a high-risk signal, a judgement that is not verified, or a currency flag. Otherwise it
+   goes to without_concern_route (sampled audit) with that reason, and the item counts such claims.
+   "Not found" is never read as "fine": the reason says the library does not address it.
 
 Item risk is the worst known severity among its claims and item-level findings, never a sum,
 and None when nothing has been rated yet (which is not the same as "no risk").
@@ -63,6 +69,8 @@ from schemas.review_schema import (DoseFinding, ItemReview, ReferenceFinding, Re
                                    UncheckedClaim)
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from services import library_service, rubric_service
+
+NO_COVERAGE_LOGGED = "library does not address it (not_found); no reviewer or code concern, so logged for sampled audit"
 
 _DISTRACTOR_STATUS = {"supported": "distractor_supported", "contradicted": "supported"}
 _VACCINE = re.compile(r"\b(?:vaccin\w*|immuni[sz]\w*)\b", re.I)
@@ -102,8 +110,12 @@ def high_risk_signals(claim: Claim) -> list[str]:
 
 def _first_match(severity: int | None, status: str | None, high_risk: bool,
                  reviewer_gap: int | None = None, reviewers_agree: bool | None = None,
-                 verified: bool = False) -> tuple[str, list[str]]:
-    """The first route in precedence whose rule matches. Only a verified judgement may be logged."""
+                 verified: bool = False, concern: bool = True) -> tuple[str, list[str]]:
+    """The first route in precedence whose rule matches. Only a verified judgement may be logged.
+
+    `concern` says whether anything besides the evidence status calls for a person (see route_claim);
+    it defaults to True so a caller that does not know never logs an unsupported claim.
+    """
     rubric = rubric_service.load_rubric()
     rules = rubric["routing"]
     for route in rubric["routing_precedence"]:
@@ -120,7 +132,9 @@ def _first_match(severity: int | None, status: str | None, high_risk: bool,
                 return route, ["reviewers differ by %d severity points" % reviewer_gap]
         elif route == "content_specialist":
             if status == rule["status"]:
-                return route, ["library does not address it (%s)" % status]
+                if concern or not rule.get("only_with_concern", False):
+                    return route, ["library does not address it (%s)" % status]
+                return rule.get("without_concern_route", "logged_with_sampled_audit"), [NO_COVERAGE_LOGGED]
         elif route == "logged_with_sampled_audit":
             if (verified and severity is not None and severity <= rule["max_severity"] and status == rule["status"]
                     and reviewers_agree is rule["reviewers_agree"]):
@@ -184,8 +198,11 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
     severities = [f.severity for f in [*dose_findings, *restriction_findings] if f.severity is not None]
     severities += [r.severity for _, r in ratings]
     severity = max(severities) if severities else None
+    verified = bool(judgement and judgement.outcome == "verified")
+    concern = (bool(signals) or not verified or agree is not True or bool(judgement and judgement.currency_flags)
+               or (severity is not None and severity >= 1))
     route, reasons = _first_match(severity, effective, bool(signals), reviewer_gap=gap, reviewers_agree=agree,
-                                  verified=bool(judgement and judgement.outcome == "verified"))
+                                  verified=verified, concern=concern)
     reasons += reviewer_reasons
     if judgement and judgement.currency_flags:
         web = rubric_service.load_rubric().get("web_search", {})
@@ -303,6 +320,10 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
     routes = [r.route for r in routed]
     severities = [r.severity for r in routed if r.severity is not None]
     reasons = []
+    uncovered = sum(1 for r in routed if r.reasons and r.reasons[0] == NO_COVERAGE_LOGGED)
+    if uncovered:
+        reasons.append("%d claim(s) the library does not address were logged for sampled audit: no reviewer "
+                       "or code concern about them" % uncovered)
     for f in [*dose_findings, *restriction_findings]:  # a code finding with no claim still routes the item
         if id(f) not in attached and f.severity is None and {"not_checked", "age_unknown", "rule_overdue"} & set(f.problems):
             reasons.append("unclaimed code finding in %s: %s (%s)" % (f.part, ", ".join(f.problems), "; ".join(f.notes)))

@@ -35,7 +35,7 @@
   "routing": {
     "urgent_physician": {"min_severity": 3, "or_status_on_dosing_or_immunization": ["contradicted", "conflicting"]},
     "standard_sme": {"severity": 2, "or_reviewer_severity_gap": 2},
-    "content_specialist": {"status": "not_found"},
+    "content_specialist": {"status": "not_found", "only_with_concern": true, "without_concern_route": "logged_with_sampled_audit", "notes": "Draft. A claim the library does not address goes to a content specialist only when something else raises a concern: any reviewer severity of 1 or more, reviewers who did not both rate it with confidence (low confidence counts), a high-risk signal, a judgement that is not verified, or a web currency flag. Otherwise it is logged for sampled audit with the reason, and the item lists how many such claims it has. Real items are mostly outside the library today, so routing every not_found claim sent about 20 claims per item to a person, mostly noise. With only_with_concern false every not_found claim routes here."},
     "logged_with_sampled_audit": {"max_severity": 1, "status": "supported", "reviewers_agree": true}
   },
   "routing_precedence": ["urgent_physician", "standard_sme", "content_specialist", "logged_with_sampled_audit"],
