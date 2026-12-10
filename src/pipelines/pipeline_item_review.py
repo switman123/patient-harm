@@ -41,7 +41,7 @@ from checks.citation_check import build_judgement
 from checks import distractor_harm, dose_check, reference_check, restriction_check, routing
 from checks.claim_validation import build_claim_set
 from checks.reviewer_validation import build_blind_answer, build_reviewer_report
-from schemas.claim_schema import Claim, ClaimSet
+from schemas.claim_schema import Claim, ClaimSet, ProfileFact
 from schemas.judgement_schema import ClaimJudgement
 from schemas.review_schema import DoseFinding, ItemReview, RestrictionFinding, UncheckedClaim
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
@@ -58,10 +58,6 @@ logger = logging.getLogger(__name__)
 
 _ITEM_FAILURES = (ModelRefusal, ModelOutputError, *llm_clients.API_ERRORS)
 DEFAULT_MAX_WORKERS = 4
-DEFAULT_SCENARIO_BACKSTOP_MIN_TERMS = 3
-# Words every patient description shares with guidance; they say nothing about whether a detail is checkable.
-_DEMOGRAPHIC = frozenset("patient child children infant newborn girl boy year old month week day age "
-                         "weigh weight kg".split())
 
 
 def extract_claims(item: Item, tracker: UsageTracker, client=None) -> ClaimSet:
@@ -117,20 +113,23 @@ def web_check(claim: Claim) -> str | None:
 
 
 def judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None,
-                sources: list[FetchedSource] | None = None) -> ClaimJudgement:
-    """Judge one claim. Raises only LLMConfigError."""
+                sources: list[FetchedSource] | None = None,
+                profile: list[ProfileFact] | None = None) -> ClaimJudgement:
+    """Judge one claim, with the item's case as context. Raises only LLMConfigError."""
     with telemetry.scope(item_id=claim.item_id, item_version=claim.item_version, claim_id=claim.id,
                          agent=claim_judge_agent.AGENT):
-        return _judge_claim(claim, tracker, client, item, sources)
+        return _judge_claim(claim, tracker, client, item, sources, profile)
 
 
 def _judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None = None,
-                 sources: list[FetchedSource] | None = None) -> ClaimJudgement:
+                 sources: list[FetchedSource] | None = None,
+                 profile: list[ProfileFact] | None = None) -> ClaimJudgement:
     sha = claim_judge_agent.prompt_sha256()
     session = ToolSession(claim_judge_agent.AGENT, guard_texts=guard_texts(item, claim), sources=sources)
     check = web_check(claim)
     try:
-        raw = claim_judge_agent.judge(claim, client, tracker, session, web_check=check)
+        raw = claim_judge_agent.judge(claim, client, tracker, session, web_check=check,
+                                      context=case_context(item, profile))
     except _ITEM_FAILURES as exc:
         logger.error("claim judge failed for %s: %s: %s", claim.id, type(exc).__name__, exc)
         return ClaimJudgement(claim_id=claim.id, item_id=claim.item_id, outcome="failed",
@@ -146,7 +145,8 @@ def _judge_claim(claim: Claim, tracker: UsageTracker, client, item: Item | None 
 
 
 def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None,
-                 item: Item | None = None, sources: list[FetchedSource] | None = None) -> list[ClaimJudgement]:
+                 item: Item | None = None, sources: list[FetchedSource] | None = None,
+                 profile: list[ProfileFact] | None = None) -> list[ClaimJudgement]:
     """Judge claims in parallel; results come back in the order of `claims`."""
     if not claims:
         return []
@@ -155,32 +155,35 @@ def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None,
         client = llm_clients.get_llm_client(claim_judge_agent.AGENT)
     workers = max(1, int(config.get("Pipeline:MaxWorkers", DEFAULT_MAX_WORKERS)))
     with ThreadPoolExecutor(max_workers=min(workers, len(claims))) as pool:
-        return list(pool.map(lambda c: judge_claim(c, tracker, client, item, sources), claims))
+        return list(pool.map(lambda c: judge_claim(c, tracker, client, item, sources, profile), claims))
+
+
+ANSWER_CHOICE_REASON = "answer choice (a bare label): the blind answer tests whether the key is right"
 
 
 def select_for_judging(claims: list[Claim]) -> tuple[list[Claim], list[UncheckedClaim]]:
-    """Split claims into those to judge and scenario details to skip.
+    """Split claims into those to judge and those a source cannot check.
 
-    A scenario claim (a bare patient detail) is skipped only if no current library document
-    shares at least Pipeline:ScenarioBackstopMinTerms terms with it. This code backstop costs
-    nothing and catches care the extractor mislabelled as scenario: when in doubt, judge it.
+    Only an answer choice that is a bare label ("the answer is systemic JIA") is skipped: no
+    passage confirms "most likely diagnosis" for a case, and the blind answer, which reads the
+    whole item, tests it. Everything else is judged, case details included, always with the
+    whole case attached (see judge_claim).
     """
-    min_terms = int(config.get("Pipeline:ScenarioBackstopMinTerms", DEFAULT_SCENARIO_BACKSTOP_MIN_TERMS))
-    current = [d for d in library_service.load_library().documents if d.status != "retired"]
     to_judge, unchecked = [], []
     for claim in claims:
-        if claim.kind != "scenario":
-            to_judge.append(claim)
-            continue
-        text = "%s %s" % (claim.proposition, claim.quote)
-        best = max(current, key=lambda d: library_service.overlap(text, d, _DEMOGRAPHIC), default=None)
-        if best is not None and library_service.overlap(text, best, _DEMOGRAPHIC) >= min_terms:
-            logger.info("%s is a scenario claim but matches %s; judging it anyway", claim.id, best.id)
-            to_judge.append(claim)
-        else:
+        if claim.kind == "answer_choice":
             unchecked.append(UncheckedClaim(claim_id=claim.id, proposition=claim.proposition,
-                                            reason="patient detail; no current library document matches it"))
+                                            reason=ANSWER_CHOICE_REASON))
+        else:
+            to_judge.append(claim)
     return to_judge, unchecked
+
+
+def case_context(item: Item | None, profile: list[ProfileFact] | None) -> dict | None:
+    """The whole case, sent with every claim so nothing is judged out of context. Not itself judged."""
+    if item is None:
+        return None
+    return {"patient_profile": [{"field": f.field, "value": f.value} for f in profile or []], "stem": item.stem}
 
 
 def reviewer_slots() -> list[str]:
@@ -271,7 +274,7 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
         blind = [pool.submit(blind_answer, item, slot, tracker, client) for slot, client in reviewers.items()]
         claim_set = extract_claims(item, tracker, extract_client)
         to_judge, unchecked = select_for_judging(claim_set.claims)
-        judgements = judge_claims(to_judge, tracker, judge_client, item, sources)
+        judgements = judge_claims(to_judge, tracker, judge_client, item, sources, claim_set.patient_profile)
         blind_answers = [f.result() for f in blind]
         reports = None
         if reviewers:

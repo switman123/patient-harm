@@ -151,7 +151,8 @@ class HarmConcern(BaseModel):
 
 
 class UncheckedClaim(BaseModel):
-    """A scenario claim not sent to the judge. Listed so a reader sees what was skipped and why."""
+    """A claim not sent to the judge (a bare answer choice; before teaching points, a patient detail).
+    Listed so a reader sees what was skipped and why."""
 
     claim_id: str
     proposition: str

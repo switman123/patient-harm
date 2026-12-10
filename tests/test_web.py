@@ -89,6 +89,17 @@ def test_the_review_page_shows_the_stored_record_with_item_text_escaped(client):
         assert expected in page.text
 
 
+def test_the_review_page_shows_the_patient_profile_and_whether_distractor_harm_was_rated(client, monkeypatch):
+    stored = {"route": "urgent_physician", "distractor_harm_evaluated": False,
+              "claim_set": {"patient_profile": [{"field": "age", "value": "9 years", "quote": "9-year-old"},
+                                                {"field": "sex", "value": "male", "quote": "boy"}]}}
+    d = detail(ReviewJson=json.dumps(stored))
+    monkeypatch.setattr(decision_service, "review_detail", lambda rid, with_interactions=False: d)
+    page = client.get("/reviews/%s" % REVIEW).text
+    assert "Patient profile" in page and "<strong>9 years</strong>" in page and "<strong>male</strong>" in page
+    assert "wrong answers not" in page and "harmful distractor(s)" not in page
+
+
 def test_every_page_carries_the_security_headers(client):
     page = client.get("/reviews/%s" % REVIEW)
     assert page.headers["cache-control"] == "no-store" and page.headers["x-frame-options"] == "DENY"

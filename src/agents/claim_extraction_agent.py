@@ -12,6 +12,7 @@ when the call fails is the pipeline's decision.
 import hashlib
 import json
 
+from schemas.claim_schema import PROFILE_FIELDS
 from schemas.item_schema import Item
 from utils import llm_clients
 from utils.prompt_loader import load_prompt
@@ -45,7 +46,7 @@ def output_schema(item: Item, topics: list[str]) -> dict:
                     "properties": {
                         "part": {"type": "string", "enum": ["stem", "option", "rationale"]},
                         "option": {"type": "string", "enum": sorted(item.options) + [""]},
-                        "kind": {"type": "string", "enum": ["scenario", "care", "assertion"]},
+                        "kind": {"type": "string", "enum": ["case_detail", "care", "assertion", "answer_choice"]},
                         "topic": {"type": "string", "enum": list(topics)},
                         "proposition": {"type": "string"},
                         "quote": {"type": "string"},
@@ -54,8 +55,21 @@ def output_schema(item: Item, topics: list[str]) -> dict:
                     "additionalProperties": False,
                 },
             },
+            "patient_profile": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "field": {"type": "string", "enum": list(PROFILE_FIELDS)},
+                        "value": {"type": "string"},
+                        "quote": {"type": "string"},
+                    },
+                    "required": ["field", "value", "quote"],
+                    "additionalProperties": False,
+                },
+            },
         },
-        "required": ["claims"],
+        "required": ["claims", "patient_profile"],
         "additionalProperties": False,
     }
 

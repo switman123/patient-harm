@@ -22,7 +22,7 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 
 
 def claim(part, option, topic, proposition, quote, kind=None):
-    kind = kind or ("scenario" if part == "stem" else "assertion")
+    kind = kind or ("case_detail" if part == "stem" else "assertion")
     return {"part": part, "option": option, "kind": kind, "topic": topic, "proposition": proposition,
             "quote": quote}
 

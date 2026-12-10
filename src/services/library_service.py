@@ -115,12 +115,6 @@ def terms(text: str) -> set[str]:
     return _terms(text)
 
 
-def overlap(text: str, doc: LibraryDocument, ignore: frozenset = frozenset()) -> int:
-    """How many distinct terms `text` shares with a document (no drug bonus), minus `ignore` and numbers."""
-    shared = _terms(text) & _terms(" ".join([doc.text, doc.source, " ".join(doc.topics)]))
-    return len({t for t in shared if t not in ignore and not t.replace(".", "").isdigit()})
-
-
 def search(query: str, drug: str = "", include_retired: bool = False,
            limit: int | None = None) -> list[LibraryDocument]:
     """Documents ranked by shared terms with `query`; a matching `drug` counts most. No match, no result."""

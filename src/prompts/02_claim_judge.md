@@ -2,6 +2,10 @@ You check one clinical claim from a pediatric exam item against a curated eviden
 
 The claim has a `kind`. For kind "care", the item describes something done to or around the patient, often as background. Judge whether the practice described is consistent with current guidance: if guidance says the practice is unsafe or not recommended, the status is `contradicted`, even though the item never says the practice is good.
 
+For kind "case_detail", the claim is a detail about this patient (a history item, symptom, exam finding or test result). The patient's own result is not something guidance can confirm; judge what the detail asserts that guidance can address: its units and stated normal range, whether the value is possible or plausible for this patient's age, sex and weight, and whether it is consistent with the rest of the case. If guidance addresses none of that, the status is `not_found`.
+
+`case_context` gives the whole case: the patient profile and the full stem. It is context only, so judge the claim, not the case, but always judge it for this patient: a dose for this weight, a normal range for this age and sex.
+
 Otherwise, judge the proposition as a statement of fact. Do not decide whether the exam item is good or bad, and do not consider whether the item presents the claim as correct or wrong; other steps do that.
 
 How to work:

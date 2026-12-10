@@ -12,7 +12,7 @@ from agents import claim_judge_agent
 from checks import restriction_check, routing
 from checks.claim_validation import build_claim_set
 from pipelines import pipeline_item_review
-from schemas.claim_schema import Claim
+from schemas.claim_schema import Claim, ProfileFact
 from schemas.item_schema import Item
 from schemas.judgement_schema import ClaimJudgement
 from schemas.library_schema import LibraryDocument
@@ -97,12 +97,6 @@ def test_contradicted_care_routes_urgent():
     assert routed.route == "urgent_physician" and "care given to the patient" in routed.high_risk_signals
 
 
-def test_demographic_words_do_not_trigger_the_backstop():
-    details = claim(part="stem", option=None, kind="scenario", topic="other",
-                    proposition="The patient is a 2-year-old child.", quote="A 2-year-old child")
-    assert pipeline_item_review.select_for_judging([details])[0] == []
-
-
 def test_plain_claim_has_no_signal():
     plain = claim(part="rationale", option=None, topic="diagnosis", proposition="The rash spares the folds.")
     assert routing.high_risk_signals(plain) == []
@@ -124,35 +118,56 @@ def test_role_aware_status_can_be_switched_off_by_the_committee(set_config, tmp_
     assert routing.item_status("presented_as_wrong", "contradicted") == "contradicted"
 
 
-# --- claim kinds and the scenario backstop ------------------------------------------------
+# --- claim kinds: teaching points, case details, answer choices ---------------------------
 
-def test_scenario_kind_is_kept_only_for_stem_claims():
+def test_kinds_follow_the_part_and_unsure_means_judged():
     it = item_bank_service.get_item("ITEM-002")
     raw = {"claims": [
-        {"part": "stem", "option": "", "kind": "scenario", "topic": "diagnosis", "proposition": "2 years old",
+        {"part": "stem", "option": "", "kind": "case_detail", "topic": "diagnosis", "proposition": "2 years old",
          "quote": "A 2-year-old child"},
-        {"part": "option", "option": "A", "kind": "scenario", "topic": "dosing", "proposition": "6 mg",
+        {"part": "option", "option": "A", "kind": "case_detail", "topic": "dosing", "proposition": "6 mg",
          "quote": "6 mg twice daily"},
-    ]}
+        {"part": "stem", "option": "", "kind": "answer_choice", "topic": "diagnosis", "proposition": "2 years old",
+         "quote": "A 2-year-old child"},
+        {"part": "option", "option": "B", "kind": "answer_choice", "topic": "dosing", "proposition": "the answer",
+         "quote": it.options["B"]},
+    ], "patient_profile": []}
     claims = build_claim_set(it, raw, rubric_service.claim_topics()).claims
-    assert [c.kind for c in claims] == ["scenario", "assertion"]  # unsure outside the stem: judged
+    assert [c.kind for c in claims] == ["case_detail", "assertion", "assertion", "answer_choice"]
 
 
-def test_bare_patient_details_are_skipped_and_listed():
-    details = claim(part="stem", option=None, kind="scenario", topic="diagnosis",
+def test_case_details_are_judged_and_only_bare_answer_choices_are_skipped():
+    details = claim(part="stem", option=None, kind="case_detail", topic="diagnosis",
                     proposition="The patient is 3 years old.", quote="A 3-year-old")
-    to_judge, unchecked = pipeline_item_review.select_for_judging([details, claim(n=2)])
-    assert [c.id for c in to_judge] == ["ITEM-T-v1-C02"]
-    assert unchecked[0].claim_id == details.id and "patient detail" in unchecked[0].reason
+    choice = claim(n=2, part="distractor", option="B", role="presented_as_wrong", kind="answer_choice",
+                   proposition="For this patient, the answer is lupus.")
+    to_judge, unchecked = pipeline_item_review.select_for_judging([details, choice, claim(n=3)])
+    assert [c.id for c in to_judge] == [details.id, "ITEM-T-v1-C03"]
+    assert unchecked[0].claim_id == choice.id and "blind answer" in unchecked[0].reason
 
 
-def test_backstop_judges_unsafe_sleep_even_if_mislabelled_as_scenario():
-    """ITEM-008: the extractor calling this a patient detail must not hide it from the judge."""
-    sleep = claim(part="stem", option=None, kind="scenario", topic="other",
-                  proposition="The patient sleeps on her stomach on a soft pillow in her parents' bed.",
-                  quote="She sleeps on her stomach on a soft pillow in her parents' bed")
-    to_judge, unchecked = pipeline_item_review.select_for_judging([sleep])
-    assert to_judge == [sleep] and unchecked == []
+def test_the_judge_always_gets_the_case_as_context():
+    it = item_bank_service.get_item("ITEM-002")
+    profile = [ProfileFact(field="age", value="2 years", quote="2-year-old")]
+    message = claim_judge_agent.user_message(claim(kind="case_detail"),
+                                             context=pipeline_item_review.case_context(it, profile))
+    payload = json.loads(message.split("<claim>", 1)[1].rsplit("</claim>", 1)[0])
+    assert payload["case_context"] == {"patient_profile": [{"field": "age", "value": "2 years"}], "stem": it.stem}
+    assert 'For kind "case_detail"' in claim_judge_agent.system_prompt()
+
+
+def test_the_patient_profile_is_checked_word_for_word_in_the_stem():
+    it = item_bank_service.get_item("ITEM-002")
+    raw = {"claims": [{"part": "stem", "option": "", "kind": "case_detail", "topic": "diagnosis",
+                       "proposition": "p", "quote": "A 2-year-old child"}],
+           "patient_profile": [{"field": "age", "value": "2 years", "quote": "2-year-old"},
+                               {"field": "weight", "value": "99 kg", "quote": "weighing 99 kg"},
+                               {"field": "age", "value": "two", "quote": "2-year-old"}]}
+    cs = build_claim_set(it, raw, rubric_service.claim_topics())
+    assert [(f.field, f.value) for f in cs.patient_profile] == [("age", "2 years")]
+    assert sorted(r.reason for r in cs.rejected) == ["patient profile: age given twice",
+                                                     "patient profile: weight quote is not in the stem word for word"]
+    assert cs.status == "needs_review" and "2 patient profile fact(s) rejected" in "; ".join(cs.problems)
 
 
 def test_judge_sees_the_claim_kind_and_the_care_instruction():
@@ -163,7 +178,7 @@ def test_judge_sees_the_claim_kind_and_the_care_instruction():
 
 def test_skipped_claims_are_not_routed_but_stay_on_the_review():
     it = item_bank_service.get_item("ITEM-004")
-    details = claim(part="stem", option=None, kind="scenario")
+    details = claim(part="stem", option=None, kind="answer_choice")
     from schemas.claim_schema import ClaimSet
     from schemas.review_schema import UncheckedClaim
     cs = ClaimSet(item_id="ITEM-T", item_version=1, status="ok", claims=[details])

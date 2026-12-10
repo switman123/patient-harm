@@ -51,12 +51,10 @@
     "Pipeline": {
         // Rate each wrong answer's harm if a physician chose it (recorded, never item risk). Off by default.
         "DistractorHarm": false,
-        "MaxWorkers": 4,
-        // A patient-detail claim is judged anyway if it shares this many words with a current document.
-        "ScenarioBackstopMinTerms": 3
+        "MaxWorkers": 4
     },
 
-    // USD per million tokens. Unpriced proxy models are recorded as $0.
+    // USD per million tokens. A model with no price and no proxy-reported cost is recorded as unknown (NULL), never $0.
     "Pricing": {
         "claude-haiku-5-5": { "Input": 0.10, "Output": 0.50 },
         "claude-sonnet-5-5": { "Input": 2.0, "Output": 10.0 },

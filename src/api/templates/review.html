@@ -54,6 +54,8 @@
 {% endif %}
 
 <h2>The item as reviewed</h2>
+{% if profile %}<p>Patient profile (from the stem, each quote checked; sent with every claim):
+  {% for f in profile %}{{ f.field | replace("_", " ") }} <strong>{{ f.value }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 {% if item %}
 <div class="item">
   <p class="stem">{{ item.stem }}</p>

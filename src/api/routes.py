@@ -77,6 +77,7 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
     return _page(request, "review.html", status_code=status_code, d=d, r=r, item=item, by_option=by_option,
                  item_sources=item_sources, concerns=concerns, concerns_rebuilt=rebuilt,
                  distractor_harm_evaluated=stored.get("distractor_harm_evaluated", True),
+                 profile=(stored.get("claim_set") or {}).get("patient_profile") or [],
                  settings=settings, allowed_roles=allowed, csrf=csrf_token(review_id),
                  form=form or DecisionForm(), problems=problems or [], recorded=recorded)
 

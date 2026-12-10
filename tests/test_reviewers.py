@@ -300,12 +300,12 @@ def test_pipeline_runs_both_vendors_and_a_failed_proxy_reviewer_routes_to_a_pers
     set_config({"AgentProviders": {"reviewer_b": "LiteLLM"}})
     item = item_bank_service.get_item("ITEM-002")
     extract = FakeAnthropic(claude_response(json.dumps(GOOD_ITEM_002)))
-    judged_ids = ["ITEM-002-v1-C%02d" % n for n in range(2, 7)]  # C01 is a patient detail, skipped
+    judged_ids = ["ITEM-002-v1-C%02d" % n for n in range(1, 7)]  # C01, a case detail, is judged too
     judge = FakeAnthropic(*[claude_response(json.dumps({"status": "not_found", "citations": [],
                                                         "explanation": "e"})) for _ in judged_ids])
     ratings = [{"claim_id": cid, "problem_type": "none", "severity": 0, "confidence": "high", "reason": "r"}
                for cid in judged_ids]
-    ratings[1] = {**ratings[1], "problem_type": "commission", "severity": 4}  # C03: the 600 mg key
+    ratings[2] = {**ratings[2], "problem_type": "commission", "severity": 4}  # C03: the 600 mg key
     reviewer_a = FakeAnthropic(
         claude_response(json.dumps({"answer": "C", "also_defensible": [], "confidence": "high", "explanation": "e"})),
         claude_response(json.dumps({"ratings": ratings, "omissions": []})))
@@ -325,7 +325,7 @@ def test_pipeline_records_a_proxy_api_failure_and_still_routes(set_config):
     set_config({"AgentProviders": {"reviewer_b": "LiteLLM"}})
     item = item_bank_service.get_item("ITEM-002")
     extract = FakeAnthropic(claude_response(json.dumps(GOOD_ITEM_002)))
-    judged_ids = ["ITEM-002-v1-C%02d" % n for n in range(2, 7)]
+    judged_ids = ["ITEM-002-v1-C%02d" % n for n in range(1, 7)]
     judge = FakeAnthropic(*[claude_response(json.dumps({"status": "not_found", "citations": [],
                                                         "explanation": "e"})) for _ in judged_ids])
     ratings = [{"claim_id": cid, "problem_type": "commission" if cid.endswith("C03") else "none",

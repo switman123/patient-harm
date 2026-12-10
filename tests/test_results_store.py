@@ -23,7 +23,7 @@ def full_review():
     claims = [Claim(id="ITEM-002-v1-C01", item_id="ITEM-002", item_version=1, part="key", option=item.key,
                     role="presented_as_correct", kind="care", topic="dosing", proposition="give 600 mg", quote="600 mg"),
               Claim(id="ITEM-002-v1-C02", item_id="ITEM-002", item_version=1, part="stem", option=None,
-                    role="presented_as_correct", kind="scenario", topic="other", proposition="a child of 20 kg",
+                    role="presented_as_correct", kind="case_detail", topic="other", proposition="a child of 20 kg",
                     quote="20 kg")]
     cs = ClaimSet(item_id="ITEM-002", item_version=1, status="needs_review", claims=claims,
                   rejected=[RejectedClaim(index=3, reason="quote not in item", raw={"quote": "x"})],

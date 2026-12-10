@@ -67,18 +67,22 @@ def output_schema() -> dict:
     }
 
 
-def user_message(claim: Claim, web_check: str | None = None) -> str:
-    """web_check is "required", "optional" or None (no search_web tool)."""
+def user_message(claim: Claim, web_check: str | None = None, context: dict | None = None) -> str:
+    """web_check is "required", "optional" or None (no search_web tool). context: the item's case
+    (patient profile and stem), sent so a claim is never judged without its patient."""
     payload = {"proposition": claim.proposition, "kind": claim.kind, "topic": claim.topic,
                "source_text": claim.quote}
+    if context:
+        payload["case_context"] = context
     if web_check:
         payload["web_check"] = web_check
     return "<claim>\n%s\n</claim>" % json.dumps(payload, indent=2, ensure_ascii=False)
 
 
-def judge(claim: Claim, client, tracker: UsageTracker, session: ToolSession, web_check: str | None = None) -> dict:
+def judge(claim: Claim, client, tracker: UsageTracker, session: ToolSession, web_check: str | None = None,
+          context: dict | None = None) -> dict:
     """Return the judge's raw JSON answer. Model errors propagate to the pipeline."""
     return llm_clients.run_tool_loop(
-        client, tracker, agent=AGENT, system=system_prompt(), user=user_message(claim, web_check),
+        client, tracker, agent=AGENT, system=system_prompt(), user=user_message(claim, web_check, context),
         tools=session.definitions(), execute=session.execute, schema=output_schema(),
     )

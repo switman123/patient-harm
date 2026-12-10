@@ -8,6 +8,9 @@ The model only proposes claims. Code decides everything that can be decided with
   - the option letter must exist, and only option claims may carry one.
   - the topic must be in the rubric's claim_topics.
   - every option and a non-empty rationale must yield at least one claim (coverage).
+  - kind follows the part: case_detail only from the stem, answer_choice only from an option.
+    A kind the part cannot have becomes "assertion" (judged): when unsure, a claim is checked.
+  - every patient profile fact must quote the stem word for word; one per field.
 
 Nothing that fails a check is dropped: it is kept as a RejectedClaim and the set is marked
 needs_review, so a person sees it.
@@ -16,7 +19,7 @@ needs_review, so a person sees it.
 from pydantic import ValidationError
 
 from checks.quote_check import quote_in_text
-from schemas.claim_schema import Claim, ClaimSet, ExtractedClaim, RejectedClaim
+from schemas.claim_schema import Claim, ClaimSet, ExtractedClaim, ProfileFact, RejectedClaim
 from schemas.item_schema import Item
 
 PRESENTED_AS_CORRECT = "presented_as_correct"
@@ -54,9 +57,10 @@ def _to_claim(item: Item, claim: ExtractedClaim, number: int) -> Claim:
             PRESENTED_AS_CORRECT if is_key else PRESENTED_AS_WRONG), claim.option
     else:
         part, role, option = claim.part, PRESENTED_AS_CORRECT, None
-    # Only stem details can be "scenario" (skipped by the judge). Anything the model calls scenario in an
-    # option or the rationale is judged anyway: when unsure, a claim is checked, not skipped.
-    kind = claim.kind if (claim.kind != "scenario" or part == "stem") else "assertion"
+    # A kind the part cannot have is judged as an assertion: when unsure, a claim is checked, not skipped.
+    kind = claim.kind
+    if (kind == "case_detail" and part != "stem") or (kind == "answer_choice" and claim.part != "option"):
+        kind = "assertion"
     return Claim(
         id="%s-v%d-C%02d" % (item.id, item.version, number),
         item_id=item.id,
@@ -69,6 +73,29 @@ def _to_claim(item: Item, claim: ExtractedClaim, number: int) -> Claim:
         proposition=claim.proposition.strip(),
         quote=claim.quote,
     )
+
+
+def _profile(item: Item, raw_facts) -> tuple[list[ProfileFact], list[RejectedClaim]]:
+    """Patient profile facts whose quote is in the stem, one per field. Bad ones are kept as rejected."""
+    facts, rejected, seen = [], [], set()
+    for index, raw in enumerate(raw_facts if isinstance(raw_facts, list) else []):
+        raw_dict = raw if isinstance(raw, dict) else {"value": raw}
+        try:
+            fact = ProfileFact.model_validate(raw)
+        except ValidationError as exc:
+            rejected.append(RejectedClaim(index=index, reason="patient profile: bad shape: %s"
+                                          % exc.errors()[0]["msg"], raw=raw_dict))
+            continue
+        if not quote_in_text(fact.quote, item.stem):
+            rejected.append(RejectedClaim(index=index, reason="patient profile: %s quote is not in the stem word "
+                                          "for word" % fact.field, raw=raw_dict))
+        elif fact.field in seen:
+            rejected.append(RejectedClaim(index=index, reason="patient profile: %s given twice" % fact.field,
+                                          raw=raw_dict))
+        else:
+            seen.add(fact.field)
+            facts.append(fact)
+    return facts, rejected
 
 
 def build_claim_set(item: Item, raw_output: dict, topics: list[str], prompt_sha256: str = "") -> ClaimSet:
@@ -95,7 +122,10 @@ def build_claim_set(item: Item, raw_output: dict, topics: list[str], prompt_sha2
         else:
             claims.append(_to_claim(item, extracted, len(claims) + 1))
 
+    profile, bad_profile = _profile(item, raw_output.get("patient_profile"))
     problems = []
+    if bad_profile:
+        problems.append("%d patient profile fact(s) rejected by code checks" % len(bad_profile))
     covered = {c.option for c in claims if c.option}
     for letter in sorted(item.options):
         if letter not in covered:
@@ -111,4 +141,5 @@ def build_claim_set(item: Item, raw_output: dict, topics: list[str], prompt_sha2
     else:
         status = "needs_review" if problems else "ok"
     return ClaimSet(item_id=item.id, item_version=item.version, status=status, claims=claims,
-                    rejected=rejected, problems=problems, prompt_sha256=prompt_sha256)
+                    patient_profile=profile, rejected=rejected + bad_profile, problems=problems,
+                    prompt_sha256=prompt_sha256)
