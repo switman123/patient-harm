@@ -31,7 +31,8 @@ patient-harm/
 │   │                          item_sources.py (step 7b: what an item's references point at),
 │   │                          reviewer_validation.py (step 4), query_guard.py (what may leave in a
 │   │                          web query), distractor_harm.py (wrong options harmful if chosen),
-│   │                          decision_check.py (step 4f: who may decide, decision vocabularies)
+│   │                          decision_check.py (step 4f: who may decide, decision vocabularies),
+│   │                          harm_concerns.py (one list per item: where, why, who, evidence strength)
 │   ├── evaluation/            item_scoring.py (step 3c): scores a run against planted ground truth;
 │   │                          the only code that reads expected_findings.json
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:

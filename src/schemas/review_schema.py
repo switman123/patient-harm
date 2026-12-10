@@ -109,6 +109,47 @@ class HarmfulDistractor(BaseModel):
     needs_review: bool = False           # severity at or above distractor_harm.review_min_severity
 
 
+EvidenceKind = Literal["library_passage", "item_reference", "web_page", "code_calculation", "source_record",
+                       "model_judgement"]
+EvidenceStrength = Literal["verified_library_passage", "code_calculation", "uncurated_source", "source_record",
+                           "model_judgement_only"]
+ConcernType = Literal["dose", "age_limit", "contradicted_fact", "reviewer_rating", "currency_flag",
+                      "possible_wrong_key", "another_answer_defensible", "omission", "harmful_distractor",
+                      "reference_problem"]
+
+
+class ConcernEvidence(BaseModel):
+    """One piece of support for a harm concern, and whether code checked it."""
+
+    kind: EvidenceKind
+    source: str                          # doc id, URL, dose rule doc id, or "reviewer_a (model)"
+    quote: str = ""                      # the passage relied on, when there is one
+    verified: bool = False               # code checked it (word for word, or by calculation)
+    note: str = ""
+
+
+class HarmConcern(BaseModel):
+    """Where in the item a possible harm is, why, who raised it and what supports it.
+
+    Built by code (checks/harm_concerns.py) from the rest of the review; no model is asked anything.
+    `strength` is the best evidence it has: "model_judgement_only" means no source backs it.
+    """
+
+    concern_type: ConcernType
+    part: str                            # stem | key | distractor | rationale | item
+    option: str | None = None
+    item_text: str = ""                  # the exact item wording the concern is about, when there is one
+    what: str
+    why: list[str] = Field(default_factory=list)
+    severity: int | None = None          # None: not rated on the severity scale (e.g. a possible wrong key)
+    counts_toward_risk: bool = True      # harmful distractors never do
+    raised_by: list[str] = Field(default_factory=list)
+    evidence: list[ConcernEvidence] = Field(default_factory=list)
+    strength: EvidenceStrength = "model_judgement_only"
+    claim_id: str | None = None
+    route: Route | None = None           # the claim's route, for claim concerns
+
+
 class UncheckedClaim(BaseModel):
     """A scenario claim not sent to the judge. Listed so a reader sees what was skipped and why."""
 
@@ -135,3 +176,4 @@ class ItemReview(BaseModel):
     reasons: list[str] = Field(default_factory=list)
     library_version: str = ""
     item_sources: list[FetchedSource] = Field(default_factory=list)  # the item's own references offered to the judge
+    harm_concerns: list[HarmConcern] = Field(default_factory=list)  # one list: where, why, who, evidence

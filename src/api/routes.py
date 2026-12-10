@@ -14,7 +14,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from api.models import DecisionForm
 from api.web import csrf_ok, csrf_token, templates
-from checks import decision_check
+from checks import decision_check, harm_concerns
+from schemas.item_schema import Item
+from schemas.review_schema import ItemReview
 from services import decision_service, results_store_service
 from utils.llm_errors import LLMConfigError
 
@@ -39,6 +41,20 @@ def queue_page(request: Request, route: str | None = None,
     return _page(request, "queue.html", rows=rows, route=route, show_all=show_all)
 
 
+def _harm_concerns(stored: dict, item: dict) -> tuple[list[dict], bool]:
+    """The review's harm concerns; for a review stored before they existed, rebuilt by code from the
+    stored record (no model call) and marked as rebuilt so the page never passes them off as stored."""
+    if "harm_concerns" in stored:
+        return stored["harm_concerns"] or [], False
+    try:
+        review = ItemReview.model_validate(stored)
+        rebuilt = harm_concerns.build(Item.model_validate(item), review)
+    except ValueError:
+        logger.warning("could not rebuild harm concerns for a stored review", exc_info=True)
+        return [], True
+    return [c.model_dump() for c in rebuilt], True
+
+
 def _review_page(request: Request, review_id: str, status_code: int = 200, form: DecisionForm | None = None,
                  problems: list[str] | None = None, recorded: str | None = None) -> HTMLResponse:
     d = decision_service.review_detail(review_id, with_interactions=True)
@@ -50,14 +66,16 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
     for x in d["decisions"]:
         x["superseded"] = str(x["DecisionId"]).lower() in later
     item = templates.env.filters["fromjson"](r["ItemJson"]) or {}
-    item_sources = (templates.env.filters["fromjson"](r["ReviewJson"]) or {}).get("item_sources") or []
+    stored = templates.env.filters["fromjson"](r["ReviewJson"]) or {}
+    item_sources = stored.get("item_sources") or []
+    concerns, rebuilt = _harm_concerns(stored, item)
     by_option: dict[str, list[dict]] = {}
     for c in d["claims"]:
         if c["OptionLetter"]:
             by_option.setdefault(c["OptionLetter"], []).append(c)
     logger.info("review %s (%s v%s) shown to %s", review_id, r["ItemId"], r["ItemVersion"], _client(request))
     return _page(request, "review.html", status_code=status_code, d=d, r=r, item=item, by_option=by_option,
-                 item_sources=item_sources,
+                 item_sources=item_sources, concerns=concerns, concerns_rebuilt=rebuilt,
                  settings=settings, allowed_roles=allowed, csrf=csrf_token(review_id),
                  form=form or DecisionForm(), problems=problems or [], recorded=recorded)
 

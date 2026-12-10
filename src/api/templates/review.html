@@ -23,6 +23,35 @@
   {% if r.Risk is none %}<p class="hint">Risk not rated: no claim has a known severity yet. This is not a finding of "no harm".</p>{% endif %}
 </section>
 
+<h2 id="concerns">Possible harm ({{ concerns | length }})</h2>
+<p class="hint">Where in the item, why, who raised it, and what supports it. Evidence is labelled by what backs it:
+  a library passage or calculation that code checked, an uncurated source (the item's own reference or a web page,
+  quote checked word for word), or <b>model judgement only</b>, meaning no source supports it.
+  {% if concerns_rebuilt %}Rebuilt by code from the stored review (it was stored before this list existed).{% endif %}</p>
+{% if concerns %}
+<table>
+  <thead><tr><th>Where</th><th>Concern</th><th>Why</th><th>Severity</th><th>Raised by</th><th>Evidence</th></tr></thead>
+  <tbody>
+  {% for c in concerns %}
+  <tr>
+    <td>{{ c.part }} {{ c.option or "" }}{% if c.claim_id %}<br><a class="hint mono" href="#{{ c.claim_id }}">{{ c.claim_id }}</a>{% endif %}
+      {% if c.item_text %}<br><span class="hint">&ldquo;{{ c.item_text }}&rdquo;</span>{% endif %}</td>
+    <td>{{ c.concern_type | replace("_", " ") }}<br>{{ c.what }}</td>
+    <td><ul>{% for w in c.why %}<li>{{ w }}</li>{% endfor %}</ul></td>
+    <td class="num">{% if c.severity is not none %}<span class="sev sev-{{ c.severity }}">{{ c.severity }}</span>{% else %}-{% endif %}
+      {% if not c.counts_toward_risk %}<br><span class="hint">not counted in risk</span>{% endif %}</td>
+    <td>{{ c.raised_by | join(", ") }}</td>
+    <td><span class="{% if c.strength == 'model_judgement_only' %}warn{% endif %}"><b>{{ c.strength | replace("_", " ") }}</b></span>
+      <ul>{% for e in c.evidence %}<li>{{ e.kind | replace("_", " ") }}: {{ e.source }}{% if e.verified %} <span class="good">(checked by code)</span>{% elif e.kind != "model_judgement" %} <span class="bad">(not verified)</span>{% endif %}
+        {% if e.quote %}<br><span class="hint">&ldquo;{{ e.quote }}&rdquo;</span>{% endif %}{% if e.note %}<br><span class="hint">{{ e.note }}</span>{% endif %}</li>{% endfor %}</ul></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p>Nothing in this review raised a harm concern. That is not a finding that the item is safe.</p>
+{% endif %}
+
 <h2>The item as reviewed</h2>
 {% if item %}
 <div class="item">

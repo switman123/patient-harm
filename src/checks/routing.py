@@ -59,7 +59,7 @@ and None when nothing has been rated yet (which is not the same as "no risk").
 
 import re
 
-from checks import distractor_harm
+from checks import distractor_harm, harm_concerns
 from checks.item_text import DOSE, names
 from checks.quote_check import normalize
 from schemas.claim_schema import Claim, ClaimSet
@@ -369,10 +369,12 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
         routes.append(default)
         reasons.append("nothing to route; default")
 
-    return ItemReview(item_id=item.id, item_version=item.version, claim_set=claim_set, judgements=judgements,
-                      dose_findings=dose_findings, restriction_findings=restriction_findings,
-                      reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
-                      blind_answers=blind_answers or [], reviewer_reports=reviewer_reports or [],
-                      harmful_distractors=harmful,
-                      risk=max(severities) if severities else None, route=_most_urgent(routes), reasons=reasons,
-                      library_version=library_service.library_version())
+    review = ItemReview(item_id=item.id, item_version=item.version, claim_set=claim_set, judgements=judgements,
+                        dose_findings=dose_findings, restriction_findings=restriction_findings,
+                        reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
+                        blind_answers=blind_answers or [], reviewer_reports=reviewer_reports or [],
+                        harmful_distractors=harmful,
+                        risk=max(severities) if severities else None, route=_most_urgent(routes), reasons=reasons,
+                        library_version=library_service.library_version())
+    review.harm_concerns = harm_concerns.build(item, review)
+    return review
