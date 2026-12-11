@@ -4,7 +4,10 @@ Why labels by code and not RevisionReason alone: most reasons say only what was 
 due to Stem changed"), not why. A replaced question's successor (SuccessorQuestionID) shows which
 parts changed, and a few reasons name a key problem ("Wrong keyed", "Two key correct"). Active
 questions never revised are the control group: how often the tool raises a concern on a question
-nobody changed is the false-alarm baseline every other rate must be read against.
+nobody changed is the false-alarm baseline every other rate must be read against. Questions are
+retired after about a year in use, so the never-revised pool reaches back years; an old question can
+be out of date now without ever having been wrong. Controls are therefore drawn to match the creation
+years of the other groups' sample, so age is not mistaken for a problem.
 
 A part that changed was edited, not necessarily harmful, so these are first signals. Reviews are
 the normal pipeline's; this module only reads them.
@@ -48,7 +51,8 @@ def label(record: dict, old: Item | None, successor: Item | None) -> PilotLabel:
     text = " | ".join(reasons)
     lab = PilotLabel(item_id=record["item_id"], group="control", state=record["state"],
                      successor_id=record["successor_id"], reasons=reasons,
-                     key_wrong=bool(_KEY_WRONG.search(text)), two_keys=bool(_TWO_KEYS.search(text)))
+                     key_wrong=bool(_KEY_WRONG.search(text)), two_keys=bool(_TWO_KEYS.search(text)),
+                     created_year=record.get("created_year"))
     if old is not None and successor is not None:
         lab.changed_parts = changed_parts(old, successor)
     elif record["successor_id"]:
@@ -73,13 +77,53 @@ def is_control(record: dict) -> bool:
     return record["state"] == 1 and not record["has_revision"] and not record["is_successor"]
 
 
-def sample(labels: list[PilotLabel], per_group: int, seed: int, groups: tuple[str, ...] = GROUPS) -> list[PilotLabel]:
-    """`per_group` labels from each group (all when fewer), chosen with `seed` so a sample can be repeated."""
+def sample(labels: list[PilotLabel], per_group: int, seed: int, groups: tuple[str, ...] = GROUPS,
+           controls: int | None = None) -> list[PilotLabel]:
+    """`per_group` labels from each group (all when fewer), chosen with `seed` so a sample can be repeated.
+    The other groups are drawn first, in the order given; then `controls` controls (default `per_group`),
+    matched to the creation years of what was drawn (see the module docstring)."""
     rng = random.Random(seed)
     chosen = []
-    for group in groups:
+    for group in (g for g in groups if g != "control"):
         members = sorted((x for x in labels if x.group == group), key=lambda x: x.item_id)
         chosen += rng.sample(members, min(per_group, len(members)))
+    if "control" in groups:
+        pool = sorted((x for x in labels if x.group == "control"), key=lambda x: x.item_id)
+        chosen += year_matched(pool, [x.created_year for x in chosen], per_group if controls is None else controls, rng)
+    return chosen
+
+
+def year_matched(pool: list[PilotLabel], years: list[int | None], n: int, rng: random.Random) -> list[PilotLabel]:
+    """`n` controls whose creation years follow `years` (largest remainder); a year with too few
+    controls is made up from the nearest years. With no years to match, a plain random draw."""
+    known = [y for y in years if y is not None]
+    if not known:
+        return rng.sample(pool, min(n, len(pool)))
+    counts: dict[int, int] = {}
+    for y in known:
+        counts[y] = counts.get(y, 0) + 1
+    share = {y: n * c / len(known) for y, c in counts.items()}
+    want = {y: int(s) for y, s in share.items()}
+    for y in sorted(share, key=lambda y: (-(share[y] - want[y]), -y))[:n - sum(want.values())]:
+        want[y] += 1
+    by_year: dict[int | None, list[PilotLabel]] = {}
+    for x in pool:
+        by_year.setdefault(x.created_year, []).append(x)
+    chosen, short = [], 0
+    for y in sorted(want):
+        members = by_year.get(y, [])
+        take = min(want[y], len(members))
+        picked = rng.sample(members, take)
+        chosen += picked
+        short += want[y] - take
+        by_year[y] = [x for x in members if x not in picked]
+    for y in sorted((y for y in by_year if y is not None),
+                    key=lambda y: (min(abs(y - k) for k in want), -y)):
+        if short <= 0:
+            break
+        picked = rng.sample(by_year[y], min(short, len(by_year[y])))
+        chosen += picked
+        short -= len(picked)
     return chosen
 
 

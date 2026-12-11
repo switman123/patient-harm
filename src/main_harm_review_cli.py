@@ -454,7 +454,8 @@ def cmd_pilot(args) -> int:
         run = telemetry.current_run()
         report, out, sizes = pipeline_pilot.run(args.per_group, args.seed, groups, tracker, _on_review(args),
                                                 dry_run=args.dry_run, intake=not args.skip_intake,
-                                                run_id=run.run_id if run else None)
+                                                run_id=run.run_id if run else None, controls=args.controls,
+                                                reuse=Path(args.reuse) if args.reuse else None)
         print("labelled questions by group: %s" % ", ".join("%s=%d" % kv for kv in sorted(sizes.items())))
         if report is None:
             print("dry run: sample written to %s (no model call, no fetch)" % out)
@@ -765,6 +766,10 @@ def main(argv: list[str] | None = None) -> int:
     pil.add_argument("--per-group", type=int, default=5, help="questions per group (default 5)")
     pil.add_argument("--seed", type=int, default=7, help="sampling seed, so a sample can be repeated")
     pil.add_argument("--groups", default="", help="comma-separated groups (default all)")
+    pil.add_argument("--controls", type=int, default=None, help="control questions, matched to the other groups "
+                                                                "by creation year (default: --per-group)")
+    pil.add_argument("--reuse", default="", help="an earlier pilot folder: its saved reviews of questions in this "
+                                                 "sample are reused, not reviewed again")
     pil.add_argument("--dry-run", action="store_true", help="label and sample only: no model call, no fetch")
     pil.add_argument("--skip-intake", action="store_true", help="do not fetch the questions' references first")
     pil.add_argument("--rescore", default="", help="score a saved pilot folder again (no model call)")

@@ -60,6 +60,45 @@ def test_the_sample_is_repeatable_and_capped_per_group():
     assert pilot.sample(labels, 5, seed=7, groups=("stem_changed",)) == []
 
 
+def labelled(n, group, year, start):
+    out = []
+    for i in range(n):
+        lab = pilot.label({**record(state=1, successor=None, has_revision=False), "item_id": "MOCAPEDS-%d" % (start + i),
+                           "created_year": year}, None, None)
+        lab.group = group
+        out.append(lab)
+    return out
+
+
+def test_controls_match_the_creation_years_of_the_other_groups():
+    labels = (labelled(6, "removed", 2025, 0) + labelled(2, "removed", 2024, 100)
+              + labelled(50, "control", 2017, 1000) + labelled(50, "control", 2024, 2000)
+              + labelled(50, "control", 2025, 3000))
+    assert labels[0].created_year == 2025
+    chosen = pilot.sample(labels, 8, seed=7, groups=("removed", "control"), controls=4)
+    years = sorted(x.created_year for x in chosen if x.group == "control")
+    assert years == [2024, 2025, 2025, 2025]  # 6:2 of 4, never the 2017 questions
+    again = pilot.sample(labels, 8, seed=7, groups=("removed", "control"), controls=4)
+    assert [x.item_id for x in again] == [x.item_id for x in chosen]
+
+
+def test_a_year_short_of_controls_is_made_up_from_the_nearest_year():
+    labels = labelled(4, "removed", 2025, 0) + labelled(1, "control", 2025, 1000) + labelled(9, "control", 2024, 2000) \
+        + labelled(9, "control", 2017, 3000)
+    chosen = [x for x in pilot.sample(labels, 4, seed=7, groups=("removed", "control"), controls=4)
+              if x.group == "control"]
+    assert sorted(x.created_year for x in chosen) == [2024, 2024, 2024, 2025]
+    assert len({x.item_id for x in chosen}) == 4
+
+
+def test_saved_reviews_of_sampled_questions_are_reused(tmp_path):
+    import json
+    from pipelines import pipeline_pilot
+    (tmp_path / "reviews.json").write_text(json.dumps([{"item_id": "MOCAPEDS-1"}, {"item_id": "MOCAPEDS-9"}]))
+    assert pipeline_pilot.reusable(tmp_path, {"MOCAPEDS-1", "MOCAPEDS-2"}) == [{"item_id": "MOCAPEDS-1"}]
+    assert pipeline_pilot.reusable(None, {"MOCAPEDS-1"}) == []
+
+
 def review(route="standard_sme", concerns=()):
     return ItemReview(item_id="MOCAPEDS-1", item_version=1, route=route, risk=None, reasons=[],
                       claim_set=ClaimSet(item_id="MOCAPEDS-1", item_version=1, status="ok", claims=[]),

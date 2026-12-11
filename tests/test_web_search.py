@@ -182,8 +182,8 @@ def test_end_to_end_the_judge_searches_the_web_and_its_flag_routes_the_claim(web
     [j] = pipeline_item_review.judge_claims([make_claim()], UsageTracker(), client, item=item)
     assert [t["tool"] for t in j.tool_calls] == ["search_library", "search_web"] and j.currency_flags[0].ok
     routed = routing.route_claim(make_claim(), j, [])
-    assert routed.route == "urgent_physician"  # a dose: high-risk
-    assert any("web currency flag on a high-risk claim" in r for r in routed.reasons)
+    assert routed.route == "standard_sme"  # a dose is high-risk, but web evidence alone is capped at SME (rubric, after the 7d pilot)
+    assert any(r.startswith("high-risk:") for r in routed.reasons)
     assert any(AAP_URL in r for r in routed.reasons)
 
 

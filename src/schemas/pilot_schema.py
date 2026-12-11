@@ -24,6 +24,7 @@ class PilotLabel(BaseModel):
     key_wrong: bool = False                    # RevisionReason says the key was wrong
     two_keys: bool = False                     # RevisionReason says two answers were correct
     changed_parts: list[Part] = Field(default_factory=list)  # by code, against the successor
+    created_year: int | None = None            # Question.CreateTS: controls are matched to the others by year
     notes: list[str] = Field(default_factory=list)
 
 

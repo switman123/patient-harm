@@ -28,7 +28,7 @@
 | 8c | Point-by-point verdicts: the judge splits each claim into points; code combines them (partly_supported routes like not_found); lab values are not doses | One wrong point cannot hide in a mostly right paragraph | Built 2026-12-10 |
 | 8d | Web check of points the library could not confirm, on a wider trusted list; contradictions route to a person, confirmations clear nothing | Patient facts are "not checkable", never contradicted by a normal range | Built 2026-12-10; live on MOCAPEDS-342 |
 | 8e | Lab reference table checked by code (units, stated normal ranges, impossible values) | Sweep of 1,390 test questions: every finding a real item error | Built 2026-12-10 (table uncurated) |
-| 7d | Pilot on burned questions (`pilot` command): labels by code from the item bank (successor diff, RevisionReason key problems, never-revised active controls), stratified seeded sample, normal review, scores per group | First signal of what the tool flags on edited questions against the control group's false-alarm rate | Built 2026-12-10; first run of 25 questions |
+| 7d | Pilot on burned questions (`pilot` command): labels by code from the item bank (successor diff, RevisionReason key problems, never-revised active controls drawn to match the other groups by creation year), stratified seeded sample, normal review, scores per group | First signal of what the tool flags on edited questions against the control group's false-alarm rate | Built 2026-12-10. Run 2026-12-11: 80 revised + 40 year-matched controls: key flagged 58% vs 22% (p<0.001), urgent 38% vs 15% (p=0.01), serious 45% vs 28% (p=0.08); any concern ~90–100% everywhere (not yet a signal). `--controls`, `--reuse` (resume) added |
 
 Order: exam items first (steps 1-4), then comments (step 5).
 

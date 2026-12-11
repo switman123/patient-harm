@@ -133,6 +133,11 @@ def call(client, *, agent: str, model: str, system: str, user: str, max_tokens: 
             return ModelResult(served_model=model, input_tokens=0, output_tokens=0, text="",
                                stop=STOP_REFUSAL, detail="proxy content filter")
         raise
+    except openai.ContentFilterFinishReasonError:
+        # With structured output the OpenAI library parses the reply itself and raises this when the
+        # filter cut it off (finish_reason content_filter), before we can read finish_reason below.
+        return ModelResult(served_model=model, input_tokens=0, output_tokens=0, text="",
+                           stop=STOP_REFUSAL, detail="proxy content filter")
 
     metadata = getattr(response, "response_metadata", None) or {}
     usage = getattr(response, "usage_metadata", None) or {}

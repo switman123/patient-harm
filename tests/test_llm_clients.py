@@ -179,6 +179,10 @@ def test_litellm_truncation_and_content_filter(set_config):
     Exception.__init__(blocked, "Error code: 400 - content_filter triggered")
     with pytest.raises(ModelRefusal, match="content filter"):
         llm_clients.call_model(FakeChat(error=blocked), UsageTracker(), agent="reviewer_b", system="s", user="u")
+    cut_off = openai.ContentFilterFinishReasonError()  # structured output: the library parses and raises itself
+    with pytest.raises(ModelRefusal, match="content filter"):
+        llm_clients.call_model(FakeChat(error=cut_off), UsageTracker(), agent="reviewer_b", system="s", user="u",
+                               schema={"type": "object"})
 
 
 def test_abp_ai_client_uses_our_config(set_config):

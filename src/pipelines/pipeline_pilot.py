@@ -47,23 +47,38 @@ def write(out: Path, name: str, data) -> None:
     (out / name).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def reusable(folder: Path | None, wanted: set[str]) -> list[dict]:
+    """Saved reviews from an earlier pilot folder for questions in this sample: they are not reviewed
+    again (same model output, no second bill)."""
+    if folder is None:
+        return []
+    saved = json.loads((folder / "reviews.json").read_text(encoding="utf-8"))
+    return [r for r in saved if r["item_id"] in wanted]
+
+
 def run(per_group: int, seed: int, groups: tuple[str, ...], tracker=None, on_review=None, dry_run: bool = False,
-        intake: bool = True, run_id: str | None = None) -> tuple[PilotReport | None, Path, dict]:
+        intake: bool = True, run_id: str | None = None, controls: int | None = None,
+        reuse: Path | None = None) -> tuple[PilotReport | None, Path, dict]:
     """Returns (report or None for a dry run, output folder, group sizes)."""
     labels, skipped = build_labels()
     sizes = dict(Counter(x.group for x in labels))
-    chosen = pilot.sample(labels, per_group, seed, groups)
+    chosen = pilot.sample(labels, per_group, seed, groups, controls)
+    reused = reusable(reuse, {x.item_id for x in chosen})
+    done = {r["item_id"] for r in reused}
     out = output_dir()
-    write(out, "sample.json", {"seed": seed, "per_group": per_group, "group_sizes": sizes,
+    write(out, "sample.json", {"seed": seed, "per_group": per_group, "controls": controls, "group_sizes": sizes,
+                               "control_years": "matched to the other groups' sample",
+                               "reused_from": str(reuse) if reuse else None, "reused": sorted(done),
                                "skipped_unmappable": skipped, "labels": [x.model_dump() for x in chosen]})
     if dry_run:
         return None, out, sizes
-    items, unread = mocapeds_item_service.fetch([x.item_id for x in chosen])
-    if intake:
+    items, unread = mocapeds_item_service.fetch([x.item_id for x in chosen if x.item_id not in done])
+    if intake and items:
         from pipelines import pipeline_library_intake
         pipeline_library_intake.intake(items, run_id=run_id)
     from pipelines import pipeline_item_review
-    reviews = pipeline_item_review.review_items(items, tracker, on_review=on_review)
+    new = pipeline_item_review.review_items(items, tracker, on_review=on_review) if items else []
+    reviews = [ItemReview.model_validate(r) for r in reused] + new
     write(out, "reviews.json", [r.model_dump(mode="json") for r in reviews])
     report = pilot.score(reviews, chosen, seed, skipped=skipped + unread)
     write(out, "report.json", report.model_dump(mode="json"))

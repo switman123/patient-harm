@@ -215,14 +215,15 @@ def fetch(item_ids: list[str]) -> tuple[list[Item], list[tuple[str, str]]]:
 
 def revision_records() -> list[dict]:
     """Every question of the active and test sets (domain exclusions applied): its state, successor,
-    whether another question replaced into it, and every RevisionReason recorded for it. Read-only."""
+    whether another question replaced into it, every RevisionReason recorded for it, and the year it
+    was created. Read-only."""
     s = schema()
     excludes = list(config.get("ItemBank:SqlServer:ExcludeDomainsLike", DEFAULT_EXCLUDE) or [])
     sql = ("SELECT q.QuestionID, q.QuestionStateType, q.SuccessorQuestionID, "
            "CASE WHEN EXISTS (SELECT 1 FROM [{s}].[Question] p WHERE p.SuccessorQuestionID = q.QuestionID) "
            "THEN 1 ELSE 0 END, "
            "CASE WHEN EXISTS (SELECT 1 FROM [{s}].[QuestionRevisionTxn] t WHERE t.QuestionID = q.QuestionID) "
-           "THEN 1 ELSE 0 END "
+           "THEN 1 ELSE 0 END, YEAR(q.CreateTS) "
            "FROM [{s}].[Question] q "
            "LEFT JOIN [{s}].[ExamDomain] d ON d.ExamDomainID = q.ExamDomainID "
            "LEFT JOIN [{s}].[LearningObjective] lo ON lo.LearningObjectiveID = q.LearningObjectiveID "
@@ -243,5 +244,6 @@ def revision_records() -> list[dict]:
     except Exception as exc:
         raise ItemBankReadError("could not read revision records: %s: %s" % (type(exc).__name__, exc)) from exc
     return [{"item_id": item_id(qid), "state": int(state), "successor_id": item_id(succ) if succ and succ > 0 else None,  # -1 means none
-             "is_successor": bool(is_succ), "has_revision": bool(has_rev), "reasons": reasons.get(qid, [])}
-            for qid, state, succ, is_succ, has_rev in questions]
+             "is_successor": bool(is_succ), "has_revision": bool(has_rev), "reasons": reasons.get(qid, []),
+             "created_year": int(year) if year else None}
+            for qid, state, succ, is_succ, has_rev, year in questions]
