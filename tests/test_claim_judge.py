@@ -101,7 +101,8 @@ def test_tool_loop_runs_tools_and_returns_the_final_structured_answer():
     assert raw == final
     first, second = client.calls
     assert first["tools"] == session.definitions() and "tool_choice" not in first
-    assert first["output_config"]["format"]["schema"]["properties"]["status"]["enum"][0] == "supported"
+    point = first["output_config"]["format"]["schema"]["properties"]["points"]["items"]
+    assert point["properties"]["status"]["enum"][0] == "supported" and "partly_supported" not in point["properties"]["status"]["enum"]
     result_block = second["messages"][2]["content"][0]
     assert result_block["tool_use_id"] == "tu_1" and result_block["is_error"] is False
     assert "LIB-001" in result_block["content"]

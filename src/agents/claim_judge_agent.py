@@ -40,13 +40,25 @@ def output_schema() -> dict:
     return {
         "type": "object",
         "properties": {
-            "status": {"type": "string", "enum": list(rubric_service.load_rubric()["evidence_status"])},
-            "citations": {
+            "points": {
                 "type": "array",
                 "items": {
                     "type": "object",
-                    "properties": {"doc_id": {"type": "string"}, "quote": {"type": "string"}},
-                    "required": ["doc_id", "quote"],
+                    "properties": {
+                        "point": {"type": "string"},
+                        "status": {"type": "string", "enum": list(rubric_service.load_rubric()["evidence_status"])},
+                        "citations": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"doc_id": {"type": "string"}, "quote": {"type": "string"}},
+                                "required": ["doc_id", "quote"],
+                                "additionalProperties": False,
+                            },
+                        },
+                        "explanation": {"type": "string"},
+                    },
+                    "required": ["point", "status", "citations", "explanation"],
                     "additionalProperties": False,
                 },
             },
@@ -62,7 +74,7 @@ def output_schema() -> dict:
                 },
             },
         },
-        "required": ["status", "citations", "explanation", "currency_flags"],
+        "required": ["points", "explanation", "currency_flags"],
         "additionalProperties": False,
     }
 

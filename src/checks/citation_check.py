@@ -23,6 +23,12 @@ ToolSession.shown_texts), not the whole SourceDocument row. They are uncurated (
     article, is valid as a quote but always sends the claim to a person.
 They count as current (not retired) for the status rules.
 
+A claim may hold several points (step 2c). The judge gives each point a status and citations;
+each point is checked by the rules above on its own, and code combines the points' statuses
+(combine_status): any contradicted, then conflicting, then expired wins; all supported is
+supported; some supported and the rest not found is partly_supported; none supported is not_found.
+A problem with any point makes the whole judgement needs_review.
+
 Currency flags (web search) are checked the same way: the URL must be a page search_web returned
 in this session, from a trusted domain, and the quote must be in that page word for word. A
 flag never changes the status. Any flag, checked or not, makes the judgement needs_review: a
@@ -39,7 +45,7 @@ from pydantic import ValidationError
 
 from checks.quote_check import quote_in_text
 from schemas.claim_schema import Claim
-from schemas.judgement_schema import CitationResult, ClaimJudgement, CurrencyFlagResult, JudgeOutput
+from schemas.judgement_schema import CitationResult, ClaimJudgement, CurrencyFlagResult, JudgeOutput, PointJudgement, PointOutput
 from schemas.library_schema import FetchedSource
 from services import library_service, web_search_service
 from tools.web_tools import SEARCH_WEB
@@ -138,6 +144,16 @@ def source_problems(status: str, citations: list[CitationResult], sources: dict[
     return problems
 
 
+def combine_status(statuses: list[str]) -> str:
+    """The claim's status from its points' statuses. Code, never the model."""
+    for worst in ("contradicted", "conflicting", "expired"):
+        if worst in statuses:
+            return worst
+    if statuses and all(s == "supported" for s in statuses):
+        return "supported"
+    return "partly_supported" if "supported" in statuses else "not_found"
+
+
 def build_judgement(claim: Claim, raw_output, seen_doc_ids: set[str], *, tool_calls=None,
                     prompt_sha256: str = "", web_pages: dict[str, dict] | None = None,
                     web_check_required: bool = False,
@@ -154,13 +170,26 @@ def build_judgement(claim: Claim, raw_output, seen_doc_ids: set[str], *, tool_ca
                               **base)
 
     sources = sources or {}
-    citations = [_check_citation(c.doc_id, c.quote, seen_doc_ids, sources, shown_texts) for c in output.citations]
-    problems = ["citation %d: %s" % (i, c.reason) for i, c in enumerate(citations) if not c.ok]
-    problems += ["citation %d: %s is overdue for review (due %s); it cannot settle the claim"
+    raw_points = output.points or ([] if output.status is None else [  # whole-claim shape: one point
+        PointOutput(point=claim.proposition, status=output.status, citations=output.citations,
+                    explanation=output.explanation)])
+    if not raw_points:
+        return ClaimJudgement(outcome="failed", problems=["judge output has no points and no status"], **base)
+    points, problems = [], []
+    for n, p in enumerate(raw_points, 1):
+        cited = [_check_citation(c.doc_id, c.quote, seen_doc_ids, sources, shown_texts) for c in p.citations]
+        mine = ["citation %d: %s" % (i, c.reason) for i, c in enumerate(cited) if not c.ok]
+        mine += ["citation %d: %s is overdue for review (due %s); it cannot settle the claim"
                  % (i, c.doc_id, library_service.get_document(c.doc_id).review_due)
-                 for i, c in enumerate(citations) if c.ok and c.overdue]
-    problems += _status_problems(output.status, citations)
-    problems += source_problems(output.status, citations, sources)
+                 for i, c in enumerate(cited) if c.ok and c.overdue]
+        mine += _status_problems(p.status, cited)
+        mine += source_problems(p.status, cited, sources)
+        points.append(PointJudgement(point=p.point, status=p.status, explanation=p.explanation, citations=cited,
+                                     problems=mine))
+        prefix = "point %d: " % n if len(raw_points) > 1 else ""
+        problems += [prefix + m for m in mine]
+    status = combine_status([p.status for p in points])
+    citations = [c for p in points for c in p.citations]
     flags = [_check_flag(f.url, f.quote, f.note, web_pages or {}) for f in output.currency_flags]
     for i, f in enumerate(flags):
         if f.ok:
@@ -171,6 +200,6 @@ def build_judgement(claim: Claim, raw_output, seen_doc_ids: set[str], *, tool_ca
         missing = web_check_problem(tool_calls)
         if missing:
             problems.append(missing)
-    return ClaimJudgement(outcome="needs_review" if problems else "verified", status=output.status,
-                          explanation=output.explanation, citations=citations, currency_flags=flags,
+    return ClaimJudgement(outcome="needs_review" if problems else "verified", status=status,
+                          explanation=output.explanation, citations=citations, points=points, currency_flags=flags,
                           problems=problems, **base)

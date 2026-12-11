@@ -8,6 +8,11 @@ only counts as `verified` when every check passes; otherwise a person reviews it
 The judge may also cite the item's own references as fetched by library intake (step 7c). They
 are uncurated; a status resting only on them is never verified (checks/citation_check.py).
 
+A claim is a teaching point that may hold several points (step 2c): the judge gives each point its
+own status and citations, and code combines them (checks/citation_check.combine_status), so an
+error cannot hide inside a mostly supported paragraph. "partly_supported" (some points supported,
+the rest not found) exists only as the combined status; routing treats it like not_found.
+
 Currency flags are the only use of the web: a passage from a trusted site suggesting the library's
 guidance on the claim may be outdated or contradicted. They never change the status or count as a
 citation; code checks each one against the page the judge's search returned, and a flag sends the
@@ -19,6 +24,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 EvidenceStatus = Literal["supported", "contradicted", "not_found", "conflicting", "expired"]
+ClaimStatus = Literal["supported", "contradicted", "not_found", "conflicting", "expired", "partly_supported"]
 JudgementOutcome = Literal["verified", "needs_review", "failed"]
 
 
@@ -37,13 +43,29 @@ class CurrencyFlag(BaseModel):
     note: str
 
 
-class JudgeOutput(BaseModel):
-    """The judge model's answer. Not trusted until checks/citation_check.py passes it."""
+class PointOutput(BaseModel):
+    """One point of the claim as the judge judged it."""
 
     model_config = ConfigDict(extra="forbid")
 
+    point: str
     status: EvidenceStatus
     citations: list[Citation]
+    explanation: str = ""
+
+
+class JudgeOutput(BaseModel):
+    """The judge model's answer. Not trusted until checks/citation_check.py passes it.
+
+    `points` is what the judge is asked for. A whole-claim `status` and `citations` with no points
+    (the shape before step 2c) is read as a single point covering the whole claim.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    points: list[PointOutput] = Field(default_factory=list)
+    status: EvidenceStatus | None = None
+    citations: list[Citation] = Field(default_factory=list)
     explanation: str
     currency_flags: list[CurrencyFlag] = Field(default_factory=list)
 
@@ -72,13 +94,24 @@ class CurrencyFlagResult(BaseModel):
     sha256: str = ""  # the saved copy of the page the quote was checked against
 
 
+class PointJudgement(BaseModel):
+    """One point of the claim: what the judge said, its citations as code checked them, and any problems."""
+
+    point: str
+    status: EvidenceStatus
+    explanation: str = ""
+    citations: list[CitationResult] = Field(default_factory=list)
+    problems: list[str] = Field(default_factory=list)
+
+
 class ClaimJudgement(BaseModel):
     claim_id: str
     item_id: str
     outcome: JudgementOutcome
-    status: EvidenceStatus | None = None  # None only when the judge call failed
+    status: ClaimStatus | None = None  # combined from the points by code; None only when the judge call failed
     explanation: str = ""
-    citations: list[CitationResult] = Field(default_factory=list)
+    citations: list[CitationResult] = Field(default_factory=list)  # every point's citations, in point order
+    points: list[PointJudgement] = Field(default_factory=list)
     currency_flags: list[CurrencyFlagResult] = Field(default_factory=list)
     problems: list[str] = Field(default_factory=list)
     library_version: str = ""

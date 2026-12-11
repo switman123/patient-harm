@@ -215,3 +215,17 @@ def test_the_review_page_shows_each_case_detail_with_both_verdicts_and_its_break
     page = client.get("/reviews/%s" % REVIEW).text
     assert "Case check (1 stem details)" in page and "CRP normal is under 1 mg/dL" in page
     assert "case check failed" in page and "not_cleared" in page and "no smaller unit" in page
+
+
+def test_the_review_page_lists_each_point_of_a_teaching_point_with_its_evidence(client, monkeypatch):
+    stored = {"route": "urgent_physician", "judgements": [{"claim_id": "ITEM-002-v1-C05", "points": [
+        {"point": "dose 10 mg/kg/day", "status": "supported", "problems": [],
+         "citations": [{"doc_id": "DOC-1", "quote": "10 mg/kg/day", "ok": True, "reason": ""}]},
+        {"point": "maximum 500 mg", "status": "contradicted", "problems": [],
+         "citations": [{"doc_id": "DOC-1", "quote": "maximum 250 mg", "ok": True, "reason": ""}]},
+        {"point": "for 10 days", "status": "not_found", "problems": [], "citations": []}]}]}
+    d = detail(ReviewJson=json.dumps(stored))
+    monkeypatch.setattr(decision_service, "review_detail", lambda rid, with_interactions=False: d)
+    page = client.get("/reviews/%s" % REVIEW).text
+    assert "maximum 500 mg" in page and 'class="bad">contradicted' in page and 'DOC-1: "maximum 250 mg"' in page
+    assert 'class="warn">not_found' in page

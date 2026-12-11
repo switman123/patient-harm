@@ -10,7 +10,9 @@ from schemas.item_schema import Item
 
 NUM = r"(\d+(?:\.\d+)?)"
 UNIT = r"(mcg|µg|mg|g)"
-DOSE = re.compile(r"(?<![\w./])" + NUM + r"\s*" + UNIT + r"\b", re.I)  # any dose, per-kg or absolute
+# Any dose, per kg or absolute. An amount followed by "/" and anything but kg is a concentration or a
+# lab value ("15 mg/dL", "9.7 g/dL"), not a dose.
+DOSE = re.compile(r"(?<![\w./])" + NUM + r"\s*" + UNIT + r"(?:\s*/\s*kg\b|\b(?!\s*/))", re.I)
 _WEIGHT = re.compile(r"weigh(?:s|ing)?\s+" + NUM + r"\s*kg\b", re.I)
 _ANY_KG = re.compile(r"(?<!/)\b" + NUM + r"\s*kg\b", re.I)
 _AGE = re.compile(NUM + r"[- ](day|week|month|year)s?[- ]old\b", re.I)

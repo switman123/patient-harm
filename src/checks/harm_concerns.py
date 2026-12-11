@@ -92,6 +92,8 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
         raised.append("code age check")
     if bad and judgement:
         why.append("claim judge: %s (%s). %s" % (bad, rc.evidence_status, judgement.explanation))
+        why += ["point %s: %s" % (p.status, p.point) for p in judgement.points
+                if len(judgement.points) > 1 and p.status in ("contradicted", "conflicting", "expired")]
         raised.append("claim judge")
         for c in judgement.citations:
             evidence.append(ConcernEvidence(

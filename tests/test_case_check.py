@@ -197,3 +197,12 @@ def test_a_failed_case_check_routes_to_the_default():
     r = _review([checked("reviewer_a", outcome="failed")], [crp])
     assert r.route == rubric_service.load_rubric()["default_route"]
     assert any("case check by reviewer_a failed" in x for x in r.reasons)
+
+
+def test_a_lab_value_is_never_a_dose_in_routing_or_the_dose_check():
+    """Live MOCAPEDS run: "15 mg/dL" was read as a 15 mg dose, made the CRP claim high-risk and paged a physician."""
+    from checks import dose_check
+    crp = detail(1, CRP)
+    assert "states a dose" not in routing.high_risk_signals(crp)
+    assert dose_check.check_item(item()) == []  # no "9.7 g" or "15 mg" listed as a dose code could not check
+    assert "states a dose" in routing.high_risk_signals(detail(2, "He was given 15 mg/kg of acetaminophen."))

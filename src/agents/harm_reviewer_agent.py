@@ -115,6 +115,8 @@ def _evidence(judgement: ClaimJudgement | None) -> dict:
                              "doc_status": c.doc_status, "quote": c.quote})
     view = {"library_status": judgement.status, "evidence_checked": judgement.outcome == "verified",
             "passages": passages}
+    if len(judgement.points) > 1:  # each point of a teaching point, as the judge found it
+        view["points"] = [{"point": p.point, "status": p.status, "checked": not p.problems} for p in judgement.points]
     flags = [{"url": f.url, "quote": f.quote, "note": f.note} for f in judgement.currency_flags if f.ok]
     if flags:  # checked word for word; possibly newer guidance than the library, not settled evidence
         view["web_currency_flags"] = flags

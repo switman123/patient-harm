@@ -144,6 +144,18 @@
   </tr>
   {% if c.Judged %}
   <tr class="detail"><td></td><td colspan="7">
+    {% set pts = points_by_claim.get(c.ClaimId) or [] %}
+    {% if pts | length > 1 %}
+    <table class="points">
+      <tr><th>Point</th><th>Evidence</th><th>Quote (checked word for word by code)</th></tr>
+      {% for p in pts %}
+      <tr><td>{{ p.point }}</td>
+        <td><span class="{% if p.status in ['contradicted', 'conflicting', 'expired'] %}bad{% elif p.status == 'not_found' %}warn{% endif %}">{{ p.status }}</span>
+          {% if p.problems %}<br><span class="warn">{{ p.problems | join("; ") }}</span>{% endif %}</td>
+        <td>{% for q in p.citations %}{{ q.doc_id }}: "{{ q.quote }}"{% if not q.ok %} <span class="bad">(not verified: {{ q.reason }})</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}-{% endfor %}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
     <details>
       <summary>Judge's evidence and trace</summary>
       {% if c.JudgeExplanation %}<p>{{ c.JudgeExplanation }}</p>{% endif %}

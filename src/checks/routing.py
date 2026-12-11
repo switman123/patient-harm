@@ -55,6 +55,7 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    confidence), a high-risk signal, a judgement that is not verified, or a currency flag. Otherwise it
    goes to without_concern_route (sampled audit) with that reason, and the item counts such claims.
    "Not found" is never read as "fine": the reason says the library does not address it.
+   "partly_supported" (step 2c: some points supported, the rest not found) routes the same way.
 9. Case check (rubric "case_check", checks/case_check.py): a stem case detail either reviewer model
    calls inconsistent for this patient routes the item at least to inconsistent_route; a failed
    case check routes it to the default route. The details code broke down are judged and routed
@@ -139,9 +140,11 @@ def _first_match(severity: int | None, status: str | None, high_risk: bool,
             if reviewer_gap is not None and reviewer_gap >= rule["or_reviewer_severity_gap"]:
                 return route, ["reviewers differ by %d severity points" % reviewer_gap]
         elif route == "content_specialist":
-            if status == rule["status"]:
+            # partly_supported (some points supported, the rest not found) is unsupported on those points
+            if status == rule["status"] or (rule["status"] == "not_found" and status == "partly_supported"):
                 if concern or not rule.get("only_with_concern", False):
-                    return route, ["library does not address it (%s)" % status]
+                    return route, ["library does not address it (%s)" % status if status == "not_found" else
+                                   "sources address only some of its points (%s)" % status]
                 return rule.get("without_concern_route", "logged_with_sampled_audit"), [NO_COVERAGE_LOGGED]
         elif route == "logged_with_sampled_audit":
             if (verified and severity is not None and severity <= rule["max_severity"] and status == rule["status"]

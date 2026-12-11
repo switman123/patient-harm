@@ -25,7 +25,7 @@ checked like any other.
 import hashlib
 import re
 
-from checks.item_text import NUM, UNIT
+from checks.item_text import DOSE
 from schemas.case_check_schema import Breakdown, CaseCheck, CaseCheckOutput, CaseDetailVerdict
 from schemas.claim_schema import Claim, ClaimSet
 from schemas.item_schema import Item
@@ -39,8 +39,6 @@ BROKEN_DOWN_KINDS = ("case_detail", "care")
 _NUMBER = re.compile(r"(?<![\w.^])\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.,^])\d+(?:\.\d+)?")
 # a sentence ends at . ! or ? followed by a space or the end, so "9.7" is not a sentence break
 _SENTENCE_END = re.compile(r"[.!?]+(?=\s|$)")
-# a dose: per kg, or an amount not followed by "/" (so "15 mg/dL" and "9.7 g/dL" are lab values, not doses)
-_DOSE = re.compile(r"(?<![\w./])" + NUM + r"\s*" + UNIT + r"(?:\s*/\s*kg\b|\b(?!\s*/))", re.I)
 _VACCINE = re.compile(r"\b(?:vaccin\w*|immuni[sz]\w*)\b", re.I)
 
 
@@ -63,7 +61,7 @@ def audit_sampled(item_id: str, percent: int | None = None) -> bool:
 
 def high_risk(text: str) -> list[str]:
     found = []
-    if _DOSE.search(text):
+    if DOSE.search(text):
         found.append("states a dose")
     if _VACCINE.search(text):
         found.append("mentions a vaccine")

@@ -90,7 +90,17 @@ list without its exception). Extraction now gives:
 | Rationale | One claim per condition or topic, usually one per paragraph |
 
 Every claim except a bare answer choice is judged, always with the patient profile and the whole
-stem attached. Before this, patient details were skipped unless a library document matched them;
+stem attached. The judge splits each claim into its points and gives each point its own status and
+quotes (step 2c); code combines them, so one wrong point cannot hide in a mostly right paragraph:
+
+| Points | Claim status |
+| --- | --- |
+| Any point contradicted (then conflicting, then expired) | That status |
+| Every point supported | supported |
+| Some supported, the rest not found | partly_supported: routes exactly like not_found |
+| None supported | not_found |
+
+The review page lists each point with its status and checked quote. Before this, patient details were skipped unless a library document matched them;
 with no curated library every stem detail was skipped, which hid a wrong CRP normal range.
 
 Both reviewer models then check every stem detail against this patient (units, normal ranges for

@@ -354,7 +354,7 @@ def cmd_review_items(args) -> int:
                 print("  blind answers: %s" % ", ".join(
                     "%s=%s" % (a.reviewer, a.answer if a.outcome == "ok" else "FAILED") for a in r.blind_answers))
             if r.unchecked_claims:
-                print("  not judged (patient details): %s" % ", ".join(
+                print("  not judged: %s" % ", ".join(
                     u.claim_id.rsplit("-", 1)[-1] for u in r.unchecked_claims))
             for c in r.routed_claims:
                 if args.verbose or c.route != "standard_sme" or (c.severity or 0) >= 2:
