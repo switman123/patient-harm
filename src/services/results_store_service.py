@@ -219,6 +219,18 @@ def review_rows(s: str, run_id: str, item: Item, review: ItemReview, review_id: 
         for o in rep.omissions:
             rows.append(_finding(s, review_id, "omission", rep.reviewer, o.model_dump(mode="json"), part=o.part,
                                  severity=o.severity, summary=o.missing))
+    for c in review.case_checks:
+        rows.append(_finding(s, review_id, "case_check", "%s %s" % (c.reviewer, c.model), c.model_dump(mode="json"),
+                             outcome=c.outcome, part="stem",
+                             summary="%d verdict(s): %s%s" % (len(c.verdicts), ", ".join(
+                                 "%s %s" % (v.claim_id.rsplit("-", 1)[-1], v.verdict) for v in c.verdicts
+                                 if v.verdict != "consistent") or "all consistent",
+                                 "; " + "; ".join(c.problems) if c.problems else "")))
+    for b in review.breakdowns:
+        rows.append(_finding(s, review_id, "breakdown", "code case check rules", b.model_dump(mode="json"),
+                             part="stem", summary="%s: %s -> %s" % (
+                                 b.claim_id.rsplit("-", 1)[-1], ", ".join(b.rules),
+                                 ", ".join(u.rsplit("-", 1)[-1] for u in b.unit_ids) or "no smaller unit")))
     for h in review.harmful_distractors:
         rows.append(_finding(s, review_id, "harmful_distractor", ", ".join(x.source for x in h.sources) or "unknown",
                              h.model_dump(mode="json"), part="distractor", option=h.option, severity=h.severity,

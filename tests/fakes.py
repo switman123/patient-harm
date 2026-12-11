@@ -63,3 +63,19 @@ def chat_response(text, finish="stop", model="qwen3.5", headers=None):
         metadata["headers"] = headers
     return SimpleNamespace(content=text, response_metadata=metadata,
                            usage_metadata={"input_tokens": 40, "output_tokens": 10})
+
+
+class ByTagAnthropic:
+    """A fake Claude client that answers by the tag its user message opens with (<question>, <case>,
+    <review>, ...), so calls that run in parallel threads get the right answer whatever their order."""
+
+    def __init__(self, **responses):
+        self.responses, self.calls = responses, []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs):
+        self.calls.append(kwargs)
+        text = kwargs["messages"][0]["content"]
+        text = text if isinstance(text, str) else text[0]["text"]
+        tag = text.lstrip().split(">", 1)[0].lstrip("<")
+        return self.responses[tag]

@@ -79,6 +79,10 @@ class Claim(BaseModel):
     topic: str
     proposition: str
     quote: str
+    # Set when code, not the extractor, made the claim (step 2b): "coverage" (a stem value no claim
+    # quoted) or "breakdown" (a smaller unit of the case detail `parent_id`).
+    added_by: Literal["", "coverage", "breakdown"] = ""
+    parent_id: str | None = None
 
 
 class RejectedClaim(BaseModel):

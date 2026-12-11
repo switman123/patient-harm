@@ -74,18 +74,44 @@ severity 1) also goes urgent until reviewers grade severity in step 4.
 Decision needed: the topic list and which signals apply. Removing a signal sends those claims to a
 standard SME instead of an urgent physician.
 
-## 4. Patient details that are not checked
+## 4. Teaching points and the stem case check
 
-Setting: `Pipeline:ScenarioBackstopMinTerms` in `configs/config.json` (default 3)
+Settings: `"case_check"` in `configs/rubric.json`. Code: `src/checks/case_check.py`,
+`src/checks/claim_validation.py`.
 
-Extraction labels each stem claim as a patient detail (`scenario`), `care`, or a clinical
-`assertion`. Patient details (age, weight, a symptom, a finding) are not sent to the judge; they
-would always come back "not found" and fill the content specialists' queue. They are listed on the
-item as "not judged". When unsure, the extractor must choose `care`. A code backstop still sends a
-patient detail to the judge if it shares three or more meaningful words with a current library
-document.
+Claims are teaching points, not atomic facts (chosen 2026-12-10): splitting one fact per claim lost
+the context that makes a statement right or wrong (a lab value without its normal range; a criteria
+list without its exception). Extraction now gives:
 
-Decision needed: whether skipping patient details is acceptable, and the backstop threshold.
+| Part | Claims |
+| --- | --- |
+| Stem | Every detail about the patient as a `case_detail`, grouped so a value keeps its units and range; any care given as `care`; and a patient profile (age, sex, weight, ...) with quotes code checks |
+| Options | One per option: `answer_choice` for a bare label (tested by the blind answer, not judged), otherwise `care` or `assertion` |
+| Rationale | One claim per condition or topic, usually one per paragraph |
+
+Every claim except a bare answer choice is judged, always with the patient profile and the whole
+stem attached. Before this, patient details were skipped unless a library document matched them;
+with no curated library every stem detail was skipped, which hid a wrong CRP normal range.
+
+Both reviewer models then check every stem detail against this patient (units, normal ranges for
+age and sex, plausibility, consistency), from their own knowledge, without the options or key.
+
+| Situation | Draft rule |
+| --- | --- |
+| Either model calls a detail inconsistent | The item goes at least to `inconsistent_route` (standard SME); listed as a possible harm, model judgement only |
+| A case check fails | Default route |
+| A stem value no claim quotes | Code adds a claim for its sentence (`coverage`) |
+| A model did not list a value in the detail | Broken down (`coverage`) |
+| Inconsistent, unsure, low confidence, unrated, failed, models disagree, or no case check ran | Broken down (`not_cleared`) |
+| The detail states a dose or mentions a vaccine | Always broken down (`high_risk`) |
+| The item is in the audit sample (`audit_sample_percent`, 10, fixed by item id) | Every detail broken down (`audit`), to measure what the case check misses |
+
+Broken down means split into clauses that each hold one value (a value keeps its units and any range
+in brackets), each judged against sources with the whole case attached. Which rule fired, and why,
+is stored with the review and shown on the review page.
+
+Decisions needed: the audit sample rate; whether low confidence alone should trigger a breakdown;
+whether an inconsistent verdict from both models should go to an urgent physician.
 
 ## 5. Review cycles for library documents
 

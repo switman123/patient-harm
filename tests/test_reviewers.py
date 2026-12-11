@@ -12,7 +12,7 @@ from agents import blind_answer_agent, harm_reviewer_agent
 from checks import routing
 from checks.reviewer_validation import build_blind_answer, build_reviewer_report
 from evaluation import item_scoring
-from fakes import FakeAnthropic, FakeChat, claude_response, chat_response
+from fakes import ByTagAnthropic, FakeAnthropic, FakeChat, claude_response, chat_response
 from pipelines import pipeline_item_review
 from schemas.claim_schema import Claim, ClaimSet
 from schemas.judgement_schema import CitationResult, ClaimJudgement
@@ -330,11 +330,15 @@ def test_pipeline_records_a_proxy_api_failure_and_still_routes(set_config):
                                                         "explanation": "e"})) for _ in judged_ids])
     ratings = [{"claim_id": cid, "problem_type": "commission" if cid.endswith("C03") else "none",
                 "severity": 4 if cid.endswith("C03") else 0, "confidence": "high", "reason": "r"} for cid in judged_ids]
-    reviewer_a = FakeAnthropic(
-        claude_response(json.dumps({"answer": "C", "also_defensible": [], "confidence": "high", "explanation": "e"})),
-        claude_response(json.dumps({"ratings": ratings, "omissions": []})))
+    reviewer_a = ByTagAnthropic(
+        question=claude_response(json.dumps({"answer": "C", "also_defensible": [], "confidence": "high",
+                                             "explanation": "e"})),
+        case=claude_response(json.dumps({"details": [{"claim_id": "ITEM-002-v1-C01", "verdict": "consistent",
+                                                      "confidence": "high", "reason": "fits",
+                                                      "values_checked": ["2-year-old", "12 kg"]}]})),
+        review=claude_response(json.dumps({"ratings": ratings, "omissions": []})))
     down = openai.APIConnectionError(request=httpx.Request("POST", "http://proxy.invalid"))
-    reviewer_b = SeqChat(down, down)
+    reviewer_b = SeqChat(down, down, down)
     tracker = UsageTracker()
     r = pipeline_item_review.review_item(item, tracker, extract, judge,
                                          {"reviewer_a": reviewer_a, "reviewer_b": reviewer_b})
@@ -344,6 +348,9 @@ def test_pipeline_records_a_proxy_api_failure_and_still_routes(set_config):
     assert any("reviewer_a chose C, not the key B" in x for x in r.reasons)
     assert any("blind answer by reviewer_b failed" in x for x in r.reasons)
     assert any("reviewer_b harm review failed" in x for x in r.reasons)
+    assert any("case check by reviewer_b failed" in x for x in r.reasons)
+    assert [c.outcome for c in r.case_checks] == ["ok", "failed"]
+    assert r.breakdowns[0].claim_id == "ITEM-002-v1-C01" and r.breakdowns[0].rules == ["not_cleared"]
     assert all(c.route != "logged_with_sampled_audit" for c in r.routed_claims)
     assert {c.agent for c in tracker.calls} >= {"claim_extractor", "claim_judge", "reviewer_a"}
 

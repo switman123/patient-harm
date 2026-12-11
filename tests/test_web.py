@@ -194,3 +194,24 @@ def test_the_review_page_lists_the_items_references_and_what_was_fetched(client,
 
 def test_a_review_without_fetched_references_says_so(client):
     assert "No fetched references were offered to the judge" in client.get("/reviews/%s" % REVIEW).text
+
+
+def test_the_review_page_shows_each_case_detail_with_both_verdicts_and_its_breakdown(client, monkeypatch):
+    crp = "The serum CRP is 15 mg/dL (normal < 10 mg/dL)."
+    stored = {"route": "standard_sme",
+              "claim_set": {"claims": [
+                  {"id": "ITEM-002-v1-C01", "part": "stem", "kind": "case_detail", "quote": crp, "added_by": ""},
+                  {"id": "ITEM-002-v1-C01a", "part": "stem", "kind": "case_detail", "quote": "x",
+                   "added_by": "breakdown", "parent_id": "ITEM-002-v1-C01"}]},
+              "case_checks": [
+                  {"reviewer": "reviewer_a", "model": "m", "outcome": "ok", "verdicts": [
+                      {"claim_id": "ITEM-002-v1-C01", "verdict": "inconsistent", "confidence": "high",
+                       "reason": "CRP normal is under 1 mg/dL", "values_checked": ["15 mg/dL"]}]},
+                  {"reviewer": "reviewer_b", "model": "m", "outcome": "failed", "verdicts": []}],
+              "breakdowns": [{"claim_id": "ITEM-002-v1-C01", "rules": ["not_cleared"],
+                              "reasons": ["reviewer_a: inconsistent (high confidence)"], "unit_ids": []}]}
+    d = detail(ReviewJson=json.dumps(stored))
+    monkeypatch.setattr(decision_service, "review_detail", lambda rid, with_interactions=False: d)
+    page = client.get("/reviews/%s" % REVIEW).text
+    assert "Case check (1 stem details)" in page and "CRP normal is under 1 mg/dL" in page
+    assert "case check failed" in page and "not_cleared" in page and "no smaller unit" in page

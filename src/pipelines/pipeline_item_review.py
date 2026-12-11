@@ -36,11 +36,12 @@ own scope, so nothing has to cross the thread pools.
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
-from agents import blind_answer_agent, claim_extraction_agent, claim_judge_agent, harm_reviewer_agent
+from agents import blind_answer_agent, case_check_agent, claim_extraction_agent, claim_judge_agent, harm_reviewer_agent
 from checks.citation_check import build_judgement
-from checks import distractor_harm, dose_check, reference_check, restriction_check, routing
+from checks import case_check, distractor_harm, dose_check, reference_check, restriction_check, routing
 from checks.claim_validation import build_claim_set
 from checks.reviewer_validation import build_blind_answer, build_reviewer_report
+from schemas.case_check_schema import CaseCheck
 from schemas.claim_schema import Claim, ClaimSet, ProfileFact
 from schemas.judgement_schema import ClaimJudgement
 from schemas.review_schema import DoseFinding, ItemReview, RestrictionFinding, UncheckedClaim
@@ -212,6 +213,29 @@ def _blind_answer(item: Item, reviewer: str, tracker: UsageTracker, client) -> B
     return build_blind_answer(item, reviewer, raw, model)
 
 
+def run_case_check(item: Item, details: list[Claim], profile: list[ProfileFact], reviewer: str,
+                   tracker: UsageTracker, client) -> CaseCheck:
+    """One reviewer model's case check of the stem. Raises only LLMConfigError."""
+    with telemetry.scope(item_id=item.id, item_version=item.version):
+        return _run_case_check(item, details, profile, reviewer, tracker, client)
+
+
+def _run_case_check(item: Item, details: list[Claim], profile: list[ProfileFact], reviewer: str,
+                    tracker: UsageTracker, client) -> CaseCheck:
+    model, sha = llm_clients.get_agent_model(reviewer), case_check_agent.prompt_sha256()
+    try:
+        raw = case_check_agent.check(item, details, profile, reviewer, client, tracker)
+    except _ITEM_FAILURES as exc:
+        logger.error("case check by %s failed for %s: %s: %s", reviewer, item.id, type(exc).__name__, exc)
+        return CaseCheck(reviewer=reviewer, model=model, outcome="failed", prompt_sha256=sha,
+                         unrated_claim_ids=[c.id for c in details],
+                         problems=["call failed (%s): %s" % (type(exc).__name__, exc)])
+    check = case_check.build_case_check(details, reviewer, raw, model, sha)
+    if check.problems:
+        logger.warning("case check by %s for %s: %s", reviewer, item.id, "; ".join(check.problems))
+    return check
+
+
 def code_finding_notes(dose_findings: list[DoseFinding], restriction_findings: list[RestrictionFinding]) -> list[str]:
     """Code's findings in words, for the reviewers. Only those with a problem."""
     notes = []
@@ -272,7 +296,13 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
     reference_findings = reference_check.check_item(item, sources)
     with ThreadPoolExecutor(max_workers=max(1, len(reviewers))) as pool:
         blind = [pool.submit(blind_answer, item, slot, tracker, client) for slot, client in reviewers.items()]
-        claim_set = extract_claims(item, tracker, extract_client)
+        claim_set = case_check.add_coverage_claims(item, extract_claims(item, tracker, extract_client))
+        details = [c for c in claim_set.claims if c.part == "stem" and c.kind in case_check.BROKEN_DOWN_KINDS]
+        checks = [f.result() for f in [pool.submit(run_case_check, item, details, claim_set.patient_profile, slot,
+                                                   tracker, client) for slot, client in reviewers.items()]
+                  ] if details else []
+        units, breakdowns = case_check.break_down(item, details, checks)
+        claim_set = claim_set.model_copy(update={"claims": claim_set.claims + units})
         to_judge, unchecked = select_for_judging(claim_set.claims)
         judgements = judge_claims(to_judge, tracker, judge_client, item, sources, claim_set.patient_profile)
         blind_answers = [f.result() for f in blind]
@@ -282,7 +312,7 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
             reports = [f.result() for f in [pool.submit(harm_review, item, to_judge, judgements, notes, slot, tracker,
                                                         client) for slot, client in reviewers.items()]]
     review = routing.review_item(item, claim_set, judgements, dose_findings, reference_findings,
-                                 restriction_findings, unchecked, blind_answers, reports)
+                                 restriction_findings, unchecked, blind_answers, reports, checks, breakdowns)
     review.item_sources = sources
     logger.info("%s v%d routed to %s (risk %s)", item.id, item.version, review.route, review.risk)
     return review

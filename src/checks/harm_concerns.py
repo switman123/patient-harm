@@ -24,8 +24,9 @@ _BAD_STATUS = {"contradicted": "the evidence contradicts it",
 _SKIP_DOSE = {"not_checked", "rule_overdue"}   # "could not check" is not a harm finding
 _STRENGTH_ORDER = ["verified_library_passage", "code_calculation", "uncurated_source", "source_record",
                    "model_judgement_only"]
-_TYPE_ORDER = ["possible_wrong_key", "dose", "age_limit", "contradicted_fact", "omission", "reviewer_rating",
-               "currency_flag", "another_answer_defensible", "reference_problem", "harmful_distractor"]
+_TYPE_ORDER = ["possible_wrong_key", "dose", "age_limit", "contradicted_fact", "case_inconsistency", "omission",
+               "reviewer_rating", "currency_flag", "another_answer_defensible", "reference_problem",
+               "harmful_distractor"]
 
 
 def _strength(evidence: list[ConcernEvidence]) -> str:
@@ -220,12 +221,36 @@ def _reference_concerns(review: ItemReview) -> list[HarmConcern]:
     return out
 
 
+def _case_concerns(review: ItemReview) -> list[HarmConcern]:
+    """A stem detail a reviewer model called inconsistent for this patient: one concern per detail."""
+    claims = {c.id: c for c in review.claim_set.claims}
+    by_detail: dict[str, list] = {}
+    for check in review.case_checks:
+        for v in check.verdicts:
+            if v.verdict == "inconsistent":
+                by_detail.setdefault(v.claim_id, []).append((check, v))
+    out = []
+    for claim_id, found in by_detail.items():
+        claim = claims.get(claim_id)
+        out.append(HarmConcern(
+            concern_type="case_inconsistency", part="stem", item_text=claim.quote if claim else "",
+            what="the case states something that may be wrong for this patient",
+            why=["%s: inconsistent (%s confidence): %s" % (c.reviewer, v.confidence, v.reason) for c, v in found],
+            raised_by=[c.reviewer for c, _ in found], claim_id=claim_id,
+            evidence=[ConcernEvidence(kind="model_judgement", source="%s (%s)" % (c.reviewer, c.model),
+                                      note="case check from the model's own knowledge; no source")
+                      for c, _ in found],
+            strength="model_judgement_only"))
+    return out
+
+
 def build(item: Item, review: ItemReview) -> list[HarmConcern]:
     """Every possible harm in the review, most serious first. Never says an item is safe: no list
     entry means nothing raised a concern, not that the item was shown to be harmless."""
     concerns = [c for claim in review.claim_set.claims if (c := _claim_concern(claim, review)) is not None]
     concerns += _unclaimed_code_findings(review)
     concerns += _blind_concerns(item, review)
+    concerns += _case_concerns(review)
     concerns += _omission_concerns(review)
     concerns += _distractor_concerns(review)
     concerns += _reference_concerns(review)

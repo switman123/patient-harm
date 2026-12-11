@@ -18,7 +18,8 @@ patient-harm/
 │   │                          templates/*.html, static/app.css
 │   ├── agents/                <domain>_agent.py, one role = one module = one prompt
 │   │                          claim_extraction_agent.py (step 1), claim_judge_agent.py (step 2),
-│   │                          blind_answer_agent.py, harm_reviewer_agent.py (step 4)
+│   │                          blind_answer_agent.py, harm_reviewer_agent.py (step 4),
+│   │                          case_check_agent.py (step 2b: each reviewer model checks the stem case)
 │   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy
 │   │                          (pipeline_library_intake.py: fetch what items cite, step 7c)
 │   │                          pipeline_item_review.py (extraction, then judging in parallel),
@@ -32,7 +33,8 @@ patient-harm/
 │   │                          reviewer_validation.py (step 4), query_guard.py (what may leave in a
 │   │                          web query), distractor_harm.py (wrong options harmful if chosen),
 │   │                          decision_check.py (step 4f: who may decide, decision vocabularies),
-│   │                          harm_concerns.py (one list per item: where, why, who, evidence strength)
+│   │                          harm_concerns.py (one list per item: where, why, who, evidence strength),
+│   │                          case_check.py (step 2b: fixed rules for which stem details are broken down)
 │   ├── evaluation/            item_scoring.py (step 3c): scores a run against planted ground truth;
 │   │                          the only code that reads expected_findings.json
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
@@ -41,7 +43,7 @@ patient-harm/
 │   │                          web_tools.py (search_web, judge only, when WebSearch:Enabled)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)
-│   ├── schemas/               Pydantic contracts: item, item_source, claim, judgement, review, reviewer, library, comment, evaluation, decision
+│   ├── schemas/               Pydantic contracts: item, item_source, claim, case_check, judgement, review, reviewer, library, comment, evaluation, decision
 │   ├── services/              external I/O: item_bank_service (JSON or SQL Server, by config),
 │   │                          mocapeds_item_service (MOCAPeds questions -> Item, read-only),
 │   │                          ncbi_service (the only NCBI E-utilities caller: PubMed, PMC; ids only),
@@ -57,7 +59,7 @@ patient-harm/
 │   │                          decision_service (people's decisions on stored reviews; the queue),
 │   │                          sqlserver_service (the one place SQL Server connections are opened)
 │   ├── prompts/               NN_<agent>.md system prompts: 01_claim_extraction.md, 02_claim_judge.md,
-│   │                          03_blind_answer.md, 04_harm_review.md, 04_harm_review_distractor_harm.md
+│   │                          03_blind_answer.md, 04_harm_review.md, 04_harm_review_distractor_harm.md, 05_case_check.md
 │   │                          (appended only with Pipeline:DistractorHarm on)
 │   └── utils/
 │       ├── config_loader.py   the `config` singleton; the only reader of CONFIG_DIR

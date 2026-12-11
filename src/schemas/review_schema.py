@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from schemas.case_check_schema import Breakdown, CaseCheck
 from schemas.claim_schema import ClaimSet
 from schemas.judgement_schema import ClaimJudgement
 from schemas.library_schema import FetchedSource
@@ -115,7 +116,7 @@ EvidenceStrength = Literal["verified_library_passage", "code_calculation", "uncu
                            "model_judgement_only"]
 ConcernType = Literal["dose", "age_limit", "contradicted_fact", "reviewer_rating", "currency_flag",
                       "possible_wrong_key", "another_answer_defensible", "omission", "harmful_distractor",
-                      "reference_problem"]
+                      "reference_problem", "case_inconsistency"]
 
 
 class ConcernEvidence(BaseModel):
@@ -179,3 +180,5 @@ class ItemReview(BaseModel):
     library_version: str = ""
     item_sources: list[FetchedSource] = Field(default_factory=list)  # the item's own references offered to the judge
     harm_concerns: list[HarmConcern] = Field(default_factory=list)  # one list: where, why, who, evidence
+    case_checks: list[CaseCheck] = Field(default_factory=list)  # each reviewer model's check of the stem (step 2b)
+    breakdowns: list[Breakdown] = Field(default_factory=list)  # stem details code broke down, and the rule why

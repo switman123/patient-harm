@@ -98,6 +98,30 @@
 </table>
 {% endif %}
 
+{% if case_rows %}
+<h2>Case check ({{ case_rows | length }} stem details)</h2>
+<p class="hint">Each reviewer model checked every detail of the case against this patient (units, normal ranges for
+  age and sex, plausibility, consistency) from its own knowledge: model judgement, never verified evidence.
+  Code then broke a detail into smaller units, each checked against sources with the whole case attached, when a
+  fixed rule fired: coverage, not cleared, high risk or audit.</p>
+<table class="case">
+  <tr><th>Detail</th><th>Text</th>{% for name in case_reviewers %}<th>{{ name }}</th>{% endfor %}<th>Broken down</th></tr>
+  {% for row in case_rows %}
+  <tr>
+    <td>{{ row.id.rsplit("-", 1)[-1] }}{% if row.added_by %}<br><span class="hint">added by code ({{ row.added_by }})</span>{% endif %}</td>
+    <td>{{ row.quote }}</td>
+    {% for name in case_reviewers %}{% set v = row.verdicts.get(name) %}
+    <td>{% if v %}<span class="{% if v.verdict == 'inconsistent' %}bad{% elif v.verdict == 'unsure' or v.confidence == 'low' %}warn{% endif %}">{{ v.verdict }}</span>
+      ({{ v.confidence }}): {{ v.reason }}{% else %}<span class="warn">{{ row.missing.get(name, "not rated") }}</span>{% endif %}</td>
+    {% endfor %}
+    <td>{% if row.breakdown %}{{ row.breakdown.rules | join(", ") }}<br>
+      {% if row.breakdown.unit_ids %}into {% for u in row.breakdown.unit_ids %}{{ u.rsplit("-", 1)[-1] }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}no smaller unit{% endif %}
+      <br><span class="hint">{{ row.breakdown.reasons | join("; ") }}</span>{% else %}no{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
 <h2>Claims ({{ d.claims | length }})</h2>
 <table>
   <thead><tr><th>Claim</th><th>Where</th><th>Proposition</th><th>Evidence</th><th>For the item</th><th>Severity</th><th>Reviewers</th><th>Route</th></tr></thead>

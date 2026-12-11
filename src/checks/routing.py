@@ -55,6 +55,10 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    confidence), a high-risk signal, a judgement that is not verified, or a currency flag. Otherwise it
    goes to without_concern_route (sampled audit) with that reason, and the item counts such claims.
    "Not found" is never read as "fine": the reason says the library does not address it.
+9. Case check (rubric "case_check", checks/case_check.py): a stem case detail either reviewer model
+   calls inconsistent for this patient routes the item at least to inconsistent_route; a failed
+   case check routes it to the default route. The details code broke down are judged and routed
+   like any other claim.
 
 Item risk is the worst known severity among its claims and item-level findings, never a sum,
 and None when nothing has been rated yet (which is not the same as "no risk").
@@ -62,7 +66,7 @@ and None when nothing has been rated yet (which is not the same as "no risk").
 
 import re
 
-from checks import distractor_harm, harm_concerns
+from checks import case_check, distractor_harm, harm_concerns
 from checks.item_text import DOSE, names
 from checks.quote_check import normalize
 from schemas.claim_schema import Claim, ClaimSet
@@ -70,6 +74,7 @@ from schemas.item_schema import Item
 from schemas.judgement_schema import ClaimJudgement
 from schemas.review_schema import (DoseFinding, ItemReview, ReferenceFinding, RestrictionFinding, RoutedClaim,
                                    UncheckedClaim)
+from schemas.case_check_schema import Breakdown, CaseCheck
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from services import library_service, rubric_service
 
@@ -314,7 +319,9 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
                 restriction_findings: list[RestrictionFinding] | None = None,
                 unchecked: list[UncheckedClaim] | None = None,
                 blind_answers: list[BlindAnswer] | None = None,
-                reviewer_reports: list[ReviewerReport] | None = None) -> ItemReview:
+                reviewer_reports: list[ReviewerReport] | None = None,
+                case_checks: list[CaseCheck] | None = None,
+                breakdowns: list[Breakdown] | None = None) -> ItemReview:
     """Route every judged claim, code finding and reviewer result; the item takes the most urgent route."""
     restriction_findings = restriction_findings or []
     unchecked = unchecked or []
@@ -368,6 +375,9 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
                                  if evaluated else ([], []))
     routes += harm_routes  # never severities: a harmful wrong answer is not item risk
     reasons += harm_reasons
+    case_routes, case_reasons = case_check.routes_and_reasons(case_checks or [], default)
+    routes += case_routes
+    reasons += case_reasons
     blind_routes, blind_reasons = _blind(item, blind_answers)
     routes += blind_routes
     reasons += blind_reasons
@@ -391,6 +401,7 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
                         reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
                         blind_answers=blind_answers or [], reviewer_reports=reviewer_reports or [],
                         harmful_distractors=harmful, distractor_harm_evaluated=evaluated,
+                        case_checks=case_checks or [], breakdowns=breakdowns or [],
                         risk=max(severities) if severities else None, route=_most_urgent(routes), reasons=reasons,
                         library_version=library_service.library_version())
     review.harm_concerns = harm_concerns.build(item, review)

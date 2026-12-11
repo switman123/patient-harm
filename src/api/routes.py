@@ -55,6 +55,26 @@ def _harm_concerns(stored: dict, item: dict) -> tuple[list[dict], bool]:
     return [c.model_dump() for c in rebuilt], True
 
 
+def _case_rows(stored: dict) -> tuple[list[dict], list[str]]:
+    """One row per stem detail the case check covered: the text, each model's verdict, and any breakdown."""
+    checks = stored.get("case_checks") or []
+    claims = (stored.get("claim_set") or {}).get("claims") or []
+    breakdowns = {b["claim_id"]: b for b in stored.get("breakdowns") or []}
+    reviewers = [c["reviewer"] for c in checks]
+    rows = []
+    for claim in claims:
+        if claim.get("part") != "stem" or claim.get("added_by") == "breakdown":
+            continue
+        if claim["id"] not in breakdowns and not any(v["claim_id"] == claim["id"]
+                                                     for c in checks for v in c.get("verdicts") or []):
+            continue
+        verdicts = {c["reviewer"]: v for c in checks for v in c.get("verdicts") or [] if v["claim_id"] == claim["id"]}
+        missing = {c["reviewer"]: "case check failed" for c in checks if c.get("outcome") != "ok"}
+        rows.append({"id": claim["id"], "quote": claim.get("quote", ""), "added_by": claim.get("added_by", ""),
+                     "verdicts": verdicts, "missing": missing, "breakdown": breakdowns.get(claim["id"])})
+    return rows, reviewers
+
+
 def _review_page(request: Request, review_id: str, status_code: int = 200, form: DecisionForm | None = None,
                  problems: list[str] | None = None, recorded: str | None = None) -> HTMLResponse:
     d = decision_service.review_detail(review_id, with_interactions=True)
@@ -69,6 +89,7 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
     stored = templates.env.filters["fromjson"](r["ReviewJson"]) or {}
     item_sources = stored.get("item_sources") or []
     concerns, rebuilt = _harm_concerns(stored, item)
+    case_rows, case_reviewers = _case_rows(stored)
     by_option: dict[str, list[dict]] = {}
     for c in d["claims"]:
         if c["OptionLetter"]:
@@ -78,6 +99,7 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
                  item_sources=item_sources, concerns=concerns, concerns_rebuilt=rebuilt,
                  distractor_harm_evaluated=stored.get("distractor_harm_evaluated", True),
                  profile=(stored.get("claim_set") or {}).get("patient_profile") or [],
+                 case_rows=case_rows, case_reviewers=case_reviewers,
                  settings=settings, allowed_roles=allowed, csrf=csrf_token(review_id),
                  form=form or DecisionForm(), problems=problems or [], recorded=recorded)
 
