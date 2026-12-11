@@ -209,3 +209,39 @@ def fetch(item_ids: list[str]) -> tuple[list[Item], list[tuple[str, str]]]:
     seen = {i for i, _ in skipped}
     skipped += [(item_id(q), "not in the item bank") for q in ids if item_id(q) not in by_id and item_id(q) not in seen]
     return [by_id[item_id(q)] for q in ids if item_id(q) in by_id], skipped
+
+
+# --- pilot labels (build step 7d) ------------------------------------------------------------------
+
+def revision_records() -> list[dict]:
+    """Every question of the active and test sets (domain exclusions applied): its state, successor,
+    whether another question replaced into it, and every RevisionReason recorded for it. Read-only."""
+    s = schema()
+    excludes = list(config.get("ItemBank:SqlServer:ExcludeDomainsLike", DEFAULT_EXCLUDE) or [])
+    sql = ("SELECT q.QuestionID, q.QuestionStateType, q.SuccessorQuestionID, "
+           "CASE WHEN EXISTS (SELECT 1 FROM [{s}].[Question] p WHERE p.SuccessorQuestionID = q.QuestionID) "
+           "THEN 1 ELSE 0 END, "
+           "CASE WHEN EXISTS (SELECT 1 FROM [{s}].[QuestionRevisionTxn] t WHERE t.QuestionID = q.QuestionID) "
+           "THEN 1 ELSE 0 END "
+           "FROM [{s}].[Question] q "
+           "LEFT JOIN [{s}].[ExamDomain] d ON d.ExamDomainID = q.ExamDomainID "
+           "LEFT JOIN [{s}].[LearningObjective] lo ON lo.LearningObjectiveID = q.LearningObjectiveID "
+           "LEFT JOIN [{s}].[ExamDomain] d2 ON d2.ExamDomainID = lo.ExamDomainID "
+           "WHERE q.QuestionStateType IN (1, 2, 3) "
+           + "".join("AND COALESCE(d.ExamDomainText, d2.ExamDomainText, '') NOT LIKE ? " for _ in excludes))
+    try:
+        with sqlserver_service.connect_with_retry(APP) as conn:
+            cur = conn.cursor()
+            cur.execute(sql.replace("{s}", s), *excludes)
+            questions = [tuple(r) for r in cur.fetchall()]
+            cur.execute(("SELECT QuestionID, RevisionReason FROM [{s}].[QuestionRevisionTxn] "
+                         "WHERE LEN(LTRIM(ISNULL(RevisionReason, ''))) > 0 ORDER BY QuestionRevisionTxnID")
+                        .replace("{s}", s))
+            reasons: dict[int, list[str]] = {}
+            for qid, reason in cur.fetchall():
+                reasons.setdefault(qid, []).append(str(reason).strip())
+    except Exception as exc:
+        raise ItemBankReadError("could not read revision records: %s: %s" % (type(exc).__name__, exc)) from exc
+    return [{"item_id": item_id(qid), "state": int(state), "successor_id": item_id(succ) if succ and succ > 0 else None,  # -1 means none
+             "is_successor": bool(is_succ), "has_revision": bool(has_rev), "reasons": reasons.get(qid, [])}
+            for qid, state, succ, is_succ, has_rev in questions]

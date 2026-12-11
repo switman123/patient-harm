@@ -64,3 +64,9 @@ class WebCheck(BaseModel):
 
     def supported(self) -> list[WebPointResult]:
         return [p for p in self.points if p.finding == "web_supports" and p.ok]
+
+    def against_item(self, role: str) -> list[WebPointResult]:
+        """Checked points that cut against how the item presents the claim: a contradicted point of
+        something presented as correct, or a supported point of something presented as wrong (a wrong
+        answer a trusted site backs). A contradicted wrong answer is what the item intends."""
+        return self.supported() if role == "presented_as_wrong" else self.contradicted()

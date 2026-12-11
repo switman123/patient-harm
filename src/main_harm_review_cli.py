@@ -432,6 +432,46 @@ def cmd_evaluate_items(args) -> int:
     return 0 if report.safety_gate_passed else 1
 
 
+def cmd_pilot(args) -> int:
+    """LIVE (or --dry-run / --rescore offline): the 7d pilot on burned MOCAPeds questions."""
+    from pathlib import Path
+
+    from evaluation import pilot
+    from pipelines import pipeline_pilot
+    from utils.usage_tracker import UsageTracker
+
+    if args.rescore:
+        report, out = pipeline_pilot.rescore(Path(args.rescore), reroute=args.reroute), Path(args.rescore)
+        (out / ("report-rerouted.json" if args.reroute else "report.json")).write_text(
+            report.model_dump_json(indent=2), encoding="utf-8")
+    else:
+        groups = tuple(args.groups.split(",")) if args.groups else pilot.GROUPS
+        unknown = [g for g in groups if g not in pilot.GROUPS]
+        if unknown:
+            print("unknown group(s): %s (groups: %s)" % (", ".join(unknown), ", ".join(pilot.GROUPS)), file=sys.stderr)
+            return 2
+        tracker = UsageTracker()
+        run = telemetry.current_run()
+        report, out, sizes = pipeline_pilot.run(args.per_group, args.seed, groups, tracker, _on_review(args),
+                                                dry_run=args.dry_run, intake=not args.skip_intake,
+                                                run_id=run.run_id if run else None)
+        print("labelled questions by group: %s" % ", ".join("%s=%d" % kv for kv in sorted(sizes.items())))
+        if report is None:
+            print("dry run: sample written to %s (no model call, no fetch)" % out)
+            return 0
+        print(tracker.cost_line(), file=sys.stderr)
+    print("%-20s %4s %8s %10s %8s %8s  routes" % ("group", "n", "concern", "changed", "key", "serious"))
+    for g in report.groups:
+        print("%-20s %4d %8.0f%% %9s %7.0f%% %7.0f%%  %s" % (
+            g.group, g.n, 100 * g.any_concern,
+            "-" if g.flagged_changed_part is None else "%.0f%%" % (100 * g.flagged_changed_part),
+            100 * g.key_flagged, 100 * g.serious, ", ".join("%s=%d" % kv for kv in sorted(g.routes.items()))))
+    for note in report.notes:
+        print("note: %s" % note)
+    print("saved to %s" % out)
+    return 0
+
+
 def _on_review(args):
     """The results store's save, when run_command opened one for this command."""
     store = getattr(args, "results_store", None)
@@ -589,9 +629,9 @@ def cmd_telemetry_setup(_args) -> int:
 
 # Commands that can call a model or the web; each is one telemetry run.
 LIVE_COMMANDS = ("smoke-test", "extract-claims", "judge-claims", "library-currency-sweep", "web-search-test",
-                 "review-items", "evaluate-items", "library-intake")
+                 "review-items", "evaluate-items", "library-intake", "pilot")
 # Commands that produce item reviews; their results go to the results store when it is enabled.
-RESULTS_COMMANDS = ("review-items", "evaluate-items")
+RESULTS_COMMANDS = ("review-items", "evaluate-items", "pilot")
 
 
 def _open_results_store(args):
@@ -611,7 +651,8 @@ def run_command(args, argv: list[str]) -> int:
     results store. Telemetry never changes the exit code; a review that could not be stored does."""
     from services import results_store_service
 
-    live = args.command in LIVE_COMMANDS and not (args.command == "evaluate-items" and args.reviews)
+    live = args.command in LIVE_COMMANDS and not (args.command == "evaluate-items" and args.reviews) \
+        and not (args.command == "pilot" and (args.dry_run or args.rescore))
     if not live:
         return args.func(args)
     try:
@@ -719,6 +760,17 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--reroute", action="store_true", help="with --reviews: rerun code checks and routing "
                                                                  "on the saved claims and judgements (no model call)")
     evaluate.set_defaults(func=cmd_evaluate_items)
+    pil = sub.add_parser("pilot", help="LIVE: step 7d pilot on burned MOCAPeds questions, scored against "
+                                       "labels code takes from the item bank (--dry-run: labels and sample only)")
+    pil.add_argument("--per-group", type=int, default=5, help="questions per group (default 5)")
+    pil.add_argument("--seed", type=int, default=7, help="sampling seed, so a sample can be repeated")
+    pil.add_argument("--groups", default="", help="comma-separated groups (default all)")
+    pil.add_argument("--dry-run", action="store_true", help="label and sample only: no model call, no fetch")
+    pil.add_argument("--skip-intake", action="store_true", help="do not fetch the questions' references first")
+    pil.add_argument("--rescore", default="", help="score a saved pilot folder again (no model call)")
+    pil.add_argument("--reroute", action="store_true", help="with --rescore: route the saved reviews again "
+                                                            "with the current code and rubric first")
+    pil.set_defaults(func=cmd_pilot)
     sub.add_parser("telemetry-setup", help="Create the telemetry tables in SQL Server (idempotent)"
                    ).set_defaults(func=cmd_telemetry_setup)
     sub.add_parser("db-setup", help="Create the telemetry and results tables in SQL Server (idempotent)"

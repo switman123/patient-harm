@@ -23,7 +23,12 @@
 | 7b | Citation extraction from each question's references (PubMed ids, DOIs, URLs, source type), by code | Coverage report per question, no network calls | Built; run on both sets 2026-12-08 |
 | 7c-1 | Library intake: fetch PubMed abstracts, PMC open-access text, PubMed search matches and public pages for cited sources, stored uncurated with provenance | Every fetch is recorded (ok, partial, not_found, failed) with its request, sha256 and license; re-runs skip what is done | Built; live on 20 test items 2026-12-08 |
 | 7c-2 | The judge searches and cites the item's own fetched references alongside the curated library | Claims resting only on uncurated sources, or citing a retracted or unconfirmed one, go to a person; an item citing a retracted article goes to a person | Built; live on one test item 2026-12-09 |
-| 7d | Pilot on the test sample (Removed + Replaced) against `QuestionRevisionTxn.RevisionReason` | First real catch-rate estimate | |
+| 8a | Teaching points: claims are teaching points (one per condition in the rationale), stem details kept whole with a patient profile; every non-answer claim judged with the whole case | A stem detail is never judged out of context | Built 2026-12-10 |
+| 8b | Stem case check by both reviewer models; fixed code rules decide which details are broken down (coverage, not cleared, high-risk, 10% audit) | MOCAPEDS-342's CRP range is called inconsistent by both models | Built 2026-12-10 |
+| 8c | Point-by-point verdicts: the judge splits each claim into points; code combines them (partly_supported routes like not_found); lab values are not doses | One wrong point cannot hide in a mostly right paragraph | Built 2026-12-10 |
+| 8d | Web check of points the library could not confirm, on a wider trusted list; contradictions route to a person, confirmations clear nothing | Patient facts are "not checkable", never contradicted by a normal range | Built 2026-12-10; live on MOCAPEDS-342 |
+| 8e | Lab reference table checked by code (units, stated normal ranges, impossible values) | Sweep of 1,390 test questions: every finding a real item error | Built 2026-12-10 (table uncurated) |
+| 7d | Pilot on burned questions (`pilot` command): labels by code from the item bank (successor diff, RevisionReason key problems, never-revised active controls), stratified seeded sample, normal review, scores per group | First signal of what the tool flags on edited questions against the control group's false-alarm rate | Built 2026-12-10; first run of 25 questions |
 
 Order: exam items first (steps 1-4), then comments (step 5).
 

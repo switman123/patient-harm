@@ -191,3 +191,20 @@ def test_a_fact_about_this_patient_is_not_checkable_and_needs_no_search(web):
     bad = web_check.build_web_check([POINT_VALUE], {"points": [{"point": POINT_VALUE, "finding": "web_not_applicable",
                                                                 "url": CDC_URL, "quote": "x", "explanation": ""}]}, {})
     assert bad.outcome == "needs_review" and "web_not_applicable must give no url or quote" in bad.problems[0]
+
+
+def test_a_wrong_answer_is_read_the_other_way_round(web):
+    """A trusted page contradicting a wrong answer is what the item intends; one supporting it is the warning."""
+    wrong = crp_claim().model_copy(update={"part": "distractor", "option": "B", "role": "presented_as_wrong"})
+    contradicted = FakeAnthropic(claude_tool_use(SEARCH), answer(
+        (POINT_VALUE, "web_silent", "", ""), (POINT_RANGE, "web_contradicts", CDC_URL, CONTRADICTS)))
+    claim, j = run(contradicted, claim=wrong)
+    routed = routing.route_claim(claim, j, [])
+    assert not any(r.startswith("web check: a trusted site") for r in routed.reasons)
+    supports = "Values above 10 mg/dL suggest bacterial infection or systemic inflammation."
+    backed = FakeAnthropic(claude_tool_use(SEARCH), answer(
+        (POINT_VALUE, "web_supports", CDC_URL, supports), (POINT_RANGE, "web_silent", "", "")))
+    claim, j = run(backed, claim=wrong)
+    routed = routing.route_claim(claim, j, [])
+    assert routed.route == "standard_sme"
+    assert routed.reasons[0] == "web check: a trusted site supports a point the item presents as wrong"

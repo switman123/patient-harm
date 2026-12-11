@@ -86,7 +86,7 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
     ratings = [(rep.reviewer, rt) for rep in review.reviewer_reports for rt in rep.ratings
                if rt.claim_id == claim.id and rt.severity >= 1]
     flags = list(judgement.currency_flags) if judgement else []
-    web_against = judgement.web_check.contradicted() if judgement and judgement.web_check else []
+    web_against = judgement.web_check.against_item(claim.role) if judgement and judgement.web_check else []
     bad = _BAD_STATUS.get(rc.item_status or "")
     if not (doses or ages or labs or ratings or flags or bad or web_against):
         return None
@@ -125,7 +125,9 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
     if flags:
         raised.append("claim judge (web search)")
     for p in web_against:
-        why.append("web check: a trusted site contradicts \"%s\": %s" % (p.point, p.explanation))
+        why.append("web check: a trusted site %s \"%s\": %s" % (
+            "supports, though the item presents it as wrong," if claim.role == "presented_as_wrong" else "contradicts",
+            p.point, p.explanation))
         evidence.append(ConcernEvidence(kind="web_page", source=p.url, quote=p.quote, verified=p.ok,
                                         note="uncurated web page, retrieved %s" % p.retrieved))
     if web_against:

@@ -22,7 +22,8 @@ patient-harm/
 │   │                          case_check_agent.py (step 2b: each reviewer model checks the stem case),
 │   │                          web_check_agent.py (step 3: unconfirmed points looked up on trusted sites)
 │   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy
-│   │                          (pipeline_library_intake.py: fetch what items cite, step 7c)
+│   │                          (pipeline_library_intake.py: fetch what items cite, step 7c;
+│   │                          pipeline_pilot.py: label, sample, fetch, review and score, step 7d)
 │   │                          pipeline_item_review.py (extraction, then judging in parallel),
 │   │                          pipeline_library_currency.py (Tavily sweep: curator tasks only)
 │   ├── checks/                deterministic rules: dose and unit math, reference status,
@@ -39,14 +40,15 @@ patient-harm/
 │   │                          case_check.py (step 2b: fixed rules for which stem details are broken down),
 │   │                          web_check.py (step 3: which points go to the web; quotes checked on the saved page)
 │   ├── evaluation/            item_scoring.py (step 3c): scores a run against planted ground truth;
-│   │                          the only code that reads expected_findings.json
+│   │                          the only code that reads expected_findings.json;
+│   │                          pilot.py (step 7d: labels from the item bank, sample, scores; no model)
 │   ├── tools/                 tool functions agents may call, structured errors, scoped per agent:
 │   │                          library_tools.py (search_library, get_document, ToolSession; the
 │   │                          item's fetched references when Library:UseFetchedSources),
 │   │                          web_tools.py (search_web: judge and web check, when WebSearch:Enabled)
 │   ├── mcp_servers/           MCP transport over tools/ (same functions, no new logic):
 │   │                          library_server.py (stdio)
-│   ├── schemas/               Pydantic contracts: item, item_source, claim, case_check, judgement, web_check, lab, review, reviewer, library, comment, evaluation, decision
+│   ├── schemas/               Pydantic contracts: item, item_source, claim, case_check, judgement, web_check, lab, pilot, review, reviewer, library, comment, evaluation, decision
 │   ├── services/              external I/O: item_bank_service (JSON or SQL Server, by config),
 │   │                          mocapeds_item_service (MOCAPeds questions -> Item, read-only),
 │   │                          ncbi_service (the only NCBI E-utilities caller: PubMed, PMC; ids only),
