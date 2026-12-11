@@ -10,11 +10,18 @@ checked, an uncurated source (the item's own reference or a web page, quote chec
 a source record (e.g. a retraction notice), or "model_judgement_only" when nothing but a model's
 reasoning supports it. Reviewer models answer from their own knowledge, so their reasons are listed
 as model judgement and never as cited or verified.
+
+Minor concerns: one model's own view, with no source behind it, rated at or below rubric
+`harm_concerns.minor_max_severity` (default 1). In the 7d pilot these were as common on never-revised
+questions as on revised ones (mostly a single reviewer's rating of 1 and mild omissions), so they
+drowned out the rest. They stay in the list, marked and listed apart; nothing is dropped and routing
+does not use the mark. A concern with no severity (a possible wrong key) is never minor.
 """
 
 from schemas.claim_schema import Claim
 from schemas.item_schema import Item
 from schemas.review_schema import ConcernEvidence, DoseFinding, HarmConcern, ItemReview, LabFinding, RestrictionFinding
+from services import rubric_service
 
 # Item statuses that mean the evidence cuts against the item as written (see routing.item_status).
 _BAD_STATUS = {"contradicted": "the evidence contradicts it",
@@ -278,6 +285,14 @@ def _case_concerns(review: ItemReview) -> list[HarmConcern]:
     return out
 
 
+def is_minor(c: HarmConcern, max_severity: int | None = None) -> bool:
+    """One model's own view (raised by at most one, model judgement only), rated low. See module docstring."""
+    if max_severity is None:
+        max_severity = int(rubric_service.load_rubric().get("harm_concerns", {}).get("minor_max_severity", 1))
+    return (len(c.raised_by) <= 1 and c.strength == "model_judgement_only"
+            and c.severity is not None and c.severity <= max_severity)
+
+
 def build(item: Item, review: ItemReview) -> list[HarmConcern]:
     """Every possible harm in the review, most serious first. Never says an item is safe: no list
     entry means nothing raised a concern, not that the item was shown to be harmless."""
@@ -289,9 +304,13 @@ def build(item: Item, review: ItemReview) -> list[HarmConcern]:
     concerns += _distractor_concerns(review)
     concerns += _reference_concerns(review)
 
+    max_severity = int(rubric_service.load_rubric().get("harm_concerns", {}).get("minor_max_severity", 1))
+    for c in concerns:
+        c.minor = is_minor(c, max_severity)
+
     def order(c: HarmConcern):
         severity = c.severity if c.counts_toward_risk and c.severity is not None else -1
         top = 0 if c.concern_type == "possible_wrong_key" else 1
-        return top, -severity, _TYPE_ORDER.index(c.concern_type), _STRENGTH_ORDER.index(c.strength)
+        return c.minor, top, -severity, _TYPE_ORDER.index(c.concern_type), _STRENGTH_ORDER.index(c.strength)
 
     return sorted(concerns, key=order)

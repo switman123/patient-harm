@@ -16,6 +16,7 @@ the normal pipeline's; this module only reads them.
 import random
 import re
 
+from checks import harm_concerns
 from schemas.item_schema import Item
 from schemas.pilot_schema import PilotGroupScore, PilotItemScore, PilotLabel, PilotReport
 from schemas.review_schema import ItemReview
@@ -137,12 +138,15 @@ def _failed_steps(review: ItemReview) -> int:
 
 
 def score_item(review: ItemReview, lab: PilotLabel) -> PilotItemScore:
-    concerns = review.harm_concerns
+    """Minor concerns (harm_concerns.is_minor, worked out again so older stored reviews score the same
+    way) are counted apart and left out of the rates."""
+    minor = [c for c in review.harm_concerns if harm_concerns.is_minor(c)]
+    concerns = [c for c in review.harm_concerns if not harm_concerns.is_minor(c)]
     parts = sorted({_PART_OF[c.part] for c in concerns if c.part in _PART_OF})
     types = sorted({c.concern_type for c in concerns})
     return PilotItemScore(
         item_id=review.item_id, group=lab.group, route=review.route, risk=review.risk, concerns=len(concerns),
-        concern_parts=parts, concern_types=types,
+        minor_concerns=len(minor), concern_parts=parts, concern_types=types,
         flagged_changed_part=(bool(set(parts) & set(lab.changed_parts)) if lab.changed_parts else None),
         key_flagged=bool({"possible_wrong_key", "another_answer_defensible"} & set(types)),
         serious=review.route == "urgent_physician" or any((c.severity or 0) >= 3 for c in concerns),

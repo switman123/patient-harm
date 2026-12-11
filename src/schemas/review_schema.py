@@ -176,6 +176,7 @@ class HarmConcern(BaseModel):
     strength: EvidenceStrength = "model_judgement_only"
     claim_id: str | None = None
     route: Route | None = None           # the claim's route, for claim concerns
+    minor: bool = False                  # one model's own view, rated low: listed apart (harm_concerns.is_minor)
 
 
 class UncheckedClaim(BaseModel):

@@ -105,7 +105,7 @@ def review(route="standard_sme", concerns=()):
                       harm_concerns=list(concerns))
 
 
-def concern(part, kind="reviewer_rating", severity=1):
+def concern(part, kind="reviewer_rating", severity=2):  # 1 or less from one model is minor
     return HarmConcern(concern_type=kind, part=part, what="w", why=["y"], severity=severity, raised_by=["x"],
                        evidence=[], strength="model_judgement_only")
 
@@ -135,3 +135,11 @@ def test_the_report_rates_each_group():
     assert by["stem_changed"].flagged_changed_part == 1.0 and by["stem_changed"].any_concern == 1.0
     assert by["control"].any_concern == 0.0 and by["control"].flagged_changed_part is None
     assert by["control"].routes == {"standard_sme": 1}
+
+
+def test_minor_concerns_are_counted_apart():
+    lab = pilot.label(record(state=1, successor=None, has_revision=False), None, None)
+    s = pilot.score_item(review(concerns=[concern("stem", severity=1)]), lab)
+    assert s.concerns == 0 and s.minor_concerns == 1
+    s = pilot.score_item(review(concerns=[concern("stem", severity=1), concern("key", severity=2)]), lab)
+    assert s.concerns == 1 and s.concern_parts == ["key"]

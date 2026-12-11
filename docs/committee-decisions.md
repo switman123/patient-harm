@@ -312,3 +312,33 @@ draft to make the check work. **Every row is uncurated** (`"curated": false`, em
 findings say so. Decisions needed: who curates the table and against which source; which labs to
 add; whether a factor of 2 is the right tolerance; the severity of each finding.
 
+
+## 11. Minor concerns (after the 7d pilot)
+
+Settings: `"harm_concerns"` in `configs/rubric.json`.
+
+A possible harm raised by **one model alone**, with **no source** behind it, rated **0 to
+`minor_max_severity`** (default 1), is marked minor. It stays in the stored review and on the page,
+listed apart under "Minor"; it is left out of the pilot's rates. A concern with no severity (a
+possible wrong key) is never minor. Routing does not use the mark.
+
+Why: in the pilot (80 revised questions, 40 never-revised controls matched by creation year), these
+were as common on controls as on revised questions, mostly a single reviewer's rating of 1 and mild
+omissions. With them counted, 90% of controls had a concern; without them, 62% (revised: 96%).
+
+**Decided 2026-12-11: minor concerns go to sampled audit** (`minor_to_sampled_audit`, routing rule 12).
+A claim whose only concern is minor is logged for sampled audit: every reviewer rated it, at most one
+above 0 and that one no higher than `minor_max_severity`; no code finding, high-risk signal, web
+concern or currency flag; the judgement verified. An omission one reviewer rated that low is logged
+the same way. The rating is kept, so item risk is unchanged. Everything else still goes to a person:
+failures, unverified judgements (for example support only from uncurated sources), contradictions,
+high-risk claims the library does not address, rejected claims, images the review could not see.
+
+Effect on the pilot (offline reroute of the same 120 reviews): 1 of 40 controls and 0 of 80 revised
+questions now go to sampled audit. Of the other 17 questions whose concerns are all minor, every one
+is held by something that is not a concern: a high-risk claim the library does not address, a
+judgement resting only on uncurated sources, a web check that could not be checked, rejected claims or
+unseen images. Most of that is the missing curated library (MOCAPeds questions are judged against their
+own references only, all uncurated).
+
+Still open: whether 1 is the right ceiling.

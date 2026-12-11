@@ -126,7 +126,16 @@ def test_one_reviewer_rating_severe_is_enough_for_urgent():
                                                                                           "reviewer_b": 4}
 
 
-def test_low_confidence_keeps_a_claim_from_being_logged():
+@pytest.fixture
+def minor_off(monkeypatch):
+    """Tests of the older rules, with rule 12 (minor concerns to sampled audit) switched off."""
+    from services import rubric_service
+    rubric = json.loads(json.dumps(rubric_service.load_rubric()))
+    rubric.setdefault("harm_concerns", {})["minor_to_sampled_audit"] = False
+    monkeypatch.setattr(rubric_service, "load_rubric", lambda: rubric)
+
+
+def test_low_confidence_keeps_a_claim_from_being_logged(minor_off):
     c = claim()
     r = route(c, report("reviewer_a", (c.id, "none", 0, "low")), report("reviewer_b", (c.id, "none", 0, "high")))
     assert r.route == "standard_sme" and r.reviewers_agree is False
@@ -162,7 +171,7 @@ def test_unsupported_claim_with_no_concern_is_logged_with_its_reason():
     ("a high-risk signal (the keyed answer)", claim(part="key", option="A"), ((0, "high"), (0, "high")), "verified"),
     ("judgement not verified", claim(), ((0, "high"), (0, "high")), "needs_review"),
 ])
-def test_unsupported_claim_with_any_concern_still_goes_to_a_content_specialist(why, c, ratings, judgement):
+def test_unsupported_claim_with_any_concern_still_goes_to_a_content_specialist(why, c, ratings, judgement, minor_off):
     j = ClaimJudgement(claim_id=c.id, item_id=c.item_id, outcome=judgement, status="not_found")
     r = routing.route_claim(c, j, [], [], list(both_rate(c, *ratings)))
     assert r.route == "content_specialist", why
@@ -356,3 +365,48 @@ def test_pipeline_records_a_proxy_api_failure_and_still_routes(set_config):
 
     rerouted = item_scoring.reroute(r)  # saved reviewer results survive an offline reroute
     assert rerouted.route == r.route and rerouted.reviewer_reports == r.reviewer_reports
+
+
+# --- rule 12: a claim whose only concern is minor goes to sampled audit --------------------------
+
+@pytest.mark.parametrize("status,ratings", [
+    ("not_found", ((1, "high"), (0, "high"))),   # one model rated it 1
+    ("supported", ((0, "low"), (0, "high"))),    # one model unsure, nobody rated a problem
+    ("supported", ((1, "low"), (0, "high"))),
+    ("partly_supported", ((0, "high"), (1, "medium"))),
+])
+def test_a_claim_whose_only_concern_is_minor_is_logged_for_sampled_audit(status, ratings):
+    c = claim()
+    j = ClaimJudgement(claim_id=c.id, item_id=c.item_id, outcome="verified", status=status)
+    r = routing.route_claim(c, j, [], [], list(both_rate(c, *ratings)))
+    assert r.route == "logged_with_sampled_audit" and r.reasons[0] == routing.MINOR_LOGGED
+    assert r.severity == max(s for s, _ in ratings)   # the rating is kept: risk is unchanged
+
+
+@pytest.mark.parametrize("why,c,ratings,judgement,status", [
+    ("both models rated it 1", claim(), ((1, "high"), (1, "high")), "verified", "not_found"),
+    ("rated 2", claim(), ((2, "high"), (0, "high")), "verified", "not_found"),
+    ("high-risk (the keyed answer)", claim(part="key", option="A"), ((1, "high"), (0, "high")), "verified", "not_found"),
+    ("judgement not verified", claim(), ((1, "high"), (0, "high")), "needs_review", "not_found"),
+    ("contradicted", claim(), ((1, "high"), (0, "high")), "verified", "contradicted"),
+])
+def test_anything_more_than_a_minor_concern_still_goes_to_a_person(why, c, ratings, judgement, status):
+    j = ClaimJudgement(claim_id=c.id, item_id=c.item_id, outcome=judgement, status=status)
+    assert routing.route_claim(c, j, [], [], list(both_rate(c, *ratings))).route != "logged_with_sampled_audit", why
+
+
+def test_a_failed_or_silent_reviewer_is_never_minor():
+    c = claim()
+    failed = route(c, report("reviewer_a", (c.id, "none", 1, "high")), report("reviewer_b", outcome="failed"),
+                   status="not_found")
+    silent = route(c, report("reviewer_a", (c.id, "none", 0, "low")), report("reviewer_b"))
+    assert failed.route != "logged_with_sampled_audit" and silent.route != "logged_with_sampled_audit"
+
+
+def test_a_low_rated_omission_from_one_model_goes_to_sampled_audit():
+    from schemas.reviewer_schema import Omission
+    mild = report("reviewer_a", omissions=[Omission(reviewer="reviewer_a", part="rationale", missing="a detail", severity=1)])
+    [(route_, reason, severity)] = routing._omissions([mild])
+    assert route_ == "logged_with_sampled_audit" and routing.MINOR_LOGGED in reason and severity == 1
+    worse = report("reviewer_a", omissions=[Omission(reviewer="reviewer_a", part="rationale", missing="a detail", severity=2)])
+    assert routing._omissions([worse])[0][0] != "logged_with_sampled_audit"

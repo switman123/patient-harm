@@ -24,16 +24,18 @@
   {% if r.Risk is none %}<p class="hint">Risk not rated: no claim has a known severity yet. This is not a finding of "no harm".</p>{% endif %}
 </section>
 
-<h2 id="concerns">Possible harm ({{ concerns | length }})</h2>
+{% set major = concerns | rejectattr("minor") | list %}
+{% set minor = concerns | selectattr("minor") | list %}
+<h2 id="concerns">Possible harm ({{ major | length }}{% if minor %}, plus {{ minor | length }} minor{% endif %})</h2>
 <p class="hint">Where in the item, why, who raised it, and what supports it. Evidence is labelled by what backs it:
   a library passage or calculation that code checked, an uncurated source (the item's own reference or a web page,
   quote checked word for word), or <b>model judgement only</b>, meaning no source supports it.
   {% if concerns_rebuilt %}Rebuilt by code from the stored review (it was stored before this list existed).{% endif %}</p>
-{% if concerns %}
+{% macro concern_table(rows) %}
 <table>
   <thead><tr><th>Where</th><th>Concern</th><th>Why</th><th>Severity</th><th>Raised by</th><th>Evidence</th></tr></thead>
   <tbody>
-  {% for c in concerns %}
+  {% for c in rows %}
   <tr>
     <td>{{ c.part }} {{ c.option or "" }}{% if c.claim_id %}<br><a class="hint mono" href="#{{ c.claim_id }}">{{ c.claim_id }}</a>{% endif %}
       {% if c.item_text %}<br><span class="hint">&ldquo;{{ c.item_text }}&rdquo;</span>{% endif %}</td>
@@ -49,8 +51,19 @@
   {% endfor %}
   </tbody>
 </table>
+{% endmacro %}
+{% if major %}
+{{ concern_table(major) }}
+{% elif minor %}
+<p>Only minor concerns were raised (below). That is not a finding that the item is safe.</p>
 {% else %}
 <p>Nothing in this review raised a harm concern. That is not a finding that the item is safe.</p>
+{% endif %}
+{% if minor %}
+<h3 id="minor-concerns">Minor ({{ minor | length }})</h3>
+<p class="hint">One model's own view, with no source behind it, rated low. Listed apart because in the pilot these were
+  as common on questions nobody ever changed as on revised ones. Still read them: a person decides.</p>
+{{ concern_table(minor) }}
 {% endif %}
 
 <h2>The item as reviewed</h2>

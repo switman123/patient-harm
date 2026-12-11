@@ -33,7 +33,8 @@ class PilotItemScore(BaseModel):
     group: PilotGroup
     route: str
     risk: int | None = None
-    concerns: int = 0                          # harm concerns on the item
+    concerns: int = 0                          # harm concerns on the item, minor ones not counted
+    minor_concerns: int = 0                    # one model's own view, rated low (harm_concerns.is_minor)
     concern_parts: list[str] = Field(default_factory=list)
     concern_types: list[str] = Field(default_factory=list)
     flagged_changed_part: bool | None = None   # a concern in a part that changed (None: nothing changed)

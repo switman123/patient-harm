@@ -16,7 +16,7 @@ from api.models import DecisionForm
 from api.web import csrf_ok, csrf_token, templates
 from checks import decision_check, harm_concerns
 from schemas.item_schema import Item
-from schemas.review_schema import ItemReview
+from schemas.review_schema import HarmConcern, ItemReview
 from services import decision_service, results_store_service
 from utils.llm_errors import LLMConfigError
 
@@ -45,7 +45,14 @@ def _harm_concerns(stored: dict, item: dict) -> tuple[list[dict], bool]:
     """The review's harm concerns; for a review stored before they existed, rebuilt by code from the
     stored record (no model call) and marked as rebuilt so the page never passes them off as stored."""
     if "harm_concerns" in stored:
-        return stored["harm_concerns"] or [], False
+        concerns = [dict(c) for c in stored["harm_concerns"] or []]
+        for c in concerns:
+            if "minor" not in c:  # stored before minor concerns were marked: same rule, by code
+                try:
+                    c["minor"] = harm_concerns.is_minor(HarmConcern.model_validate(c))
+                except ValueError:
+                    c["minor"] = False
+        return concerns, False
     try:
         review = ItemReview.model_validate(stored)
         rebuilt = harm_concerns.build(Item.model_validate(item), review)

@@ -73,6 +73,11 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
 
 Item risk is the worst known severity among its claims and item-level findings, never a sum,
 and None when nothing has been rated yet (which is not the same as "no risk").
+12. Minor concerns (rubric "harm_concerns", after the 7d pilot): with minor_to_sampled_audit, a
+   claim whose only concern is one model's own view rated 0..minor_max_severity (every reviewer
+   rated it, at most one above 0; no code finding, high-risk signal or web concern; judgement
+   verified) is logged for sampled audit, as is an omission one reviewer rated that low. Failures,
+   unverified judgements, contradictions and everything else still route to a person.
 """
 
 import re
@@ -90,6 +95,7 @@ from schemas.case_check_schema import Breakdown, CaseCheck
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from services import library_service, rubric_service
 
+MINOR_LOGGED = "minor: only one model's own view, rated low; logged for sampled audit"
 NO_COVERAGE_LOGGED = "library does not address it (not_found); no reviewer or code concern, so logged for sampled audit"
 
 _DISTRACTOR_STATUS = {"supported": "distractor_supported", "contradicted": "supported"}
@@ -217,6 +223,26 @@ def _waived_low_confidence(claim: Claim, ratings: list, reports: list[ReviewerRe
             and any(r.confidence == "low" for _, r in ratings) and case_check.cleared(claim, case_checks))
 
 
+def _minor_settings() -> tuple[bool, int]:
+    """(minor concerns go to sampled audit, the highest severity that is minor). Rubric "harm_concerns"."""
+    s = rubric_service.load_rubric().get("harm_concerns", {})
+    return bool(s.get("minor_to_sampled_audit", False)), int(s.get("minor_max_severity", 1))
+
+
+def _minor_view(ratings: list, reports: list[ReviewerReport] | None, code_severities: list[int],
+                signals: list[str], verified: bool, web_concern: bool, flagged: bool) -> bool:
+    """The claim's only concern is minor (rule 12): every reviewer rated it, at most one above 0 and
+    that one no higher than minor_max_severity; no code finding, high-risk signal or web concern; the
+    judgement verified."""
+    on, max_severity = _minor_settings()
+    if not on or not reports or len(ratings) != len(reports) or code_severities or signals:
+        return False
+    if not verified or web_concern or flagged:
+        return False
+    raised = [r.severity for _, r in ratings if r.severity >= 1]
+    return len(raised) <= 1 and all(s <= max_severity for s in raised)
+
+
 def _web_check_route(route: str, reasons: list[str], web: WebCheck, high_risk: bool, role: str) -> str:
     """Step 3, read through the claim's role like the library status: a trusted page that contradicts
     a point presented as correct, or supports a point presented as wrong, routes like a currency flag.
@@ -268,6 +294,15 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
                or bool(judgement and judgement.currency_flags) or (severity is not None and severity >= 1))
     route, reasons = _first_match(severity, effective, bool(signals), reviewer_gap=gap, reviewers_agree=agree,
                                   verified=verified, concern=concern)
+    code_severities = [f.severity for f in [*dose_findings, *restriction_findings, *lab_findings]
+                       if f.severity is not None]
+    if route != "logged_with_sampled_audit" and _minor_view(
+            ratings, reviewer_reports, code_severities, signals, verified, web_concern,
+            bool(judgement and judgement.currency_flags)):
+        minor_route, why = _first_match(severity, effective, False, reviewer_gap=gap, reviewers_agree=True,
+                                        verified=True, concern=False)
+        if minor_route == "logged_with_sampled_audit":
+            route, reasons = minor_route, [MINOR_LOGGED] + [w for w in why if w != NO_COVERAGE_LOGGED]
     reasons += reviewer_reasons
     if waived:
         reasons.append("case detail: every reviewer rated it 0 and every case check called it consistent, so a "
@@ -356,6 +391,7 @@ def _blind(item: Item, answers: list[BlindAnswer] | None) -> tuple[list[str], li
 def _omissions(reports: list[ReviewerReport] | None) -> list[tuple[str, str, int]]:
     """(route, reason, severity) for every omission a reviewer named. Severity is kept as given."""
     settings = rubric_service.load_rubric().get("omissions", {})
+    minor_on, minor_max = _minor_settings()
     urgent_alone = int(settings.get("single_reviewer_urgent_min_severity", 0))
     floor = int(settings.get("corroborated_min_severity", 99))
     needed = int(settings.get("corroborating_reviewers", 1))
@@ -364,6 +400,9 @@ def _omissions(reports: list[ReviewerReport] | None) -> list[tuple[str, str, int
     for report in reports or []:
         for o in report.omissions:
             reason = "%s says the %s omits: %s (severity %d)" % (o.reviewer, o.part, o.missing, o.severity)
+            if minor_on and o.severity <= minor_max:  # one model's own view, rated low (rule 12)
+                out.append(("logged_with_sampled_audit", reason + "; " + MINOR_LOGGED, o.severity))
+                continue
             if floor <= o.severity < urgent_alone and len(naming) < needed:
                 route = settings.get("single_reviewer_route", "standard_sme")
                 reason += "; only %s named a severity %d+ omission" % (", ".join(sorted(naming)), floor)
@@ -409,6 +448,10 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
     severities = [r.severity for r in routed if r.severity is not None]
     reasons = []
     uncovered = sum(1 for r in routed if r.reasons and r.reasons[0] == NO_COVERAGE_LOGGED)
+    minor = sum(1 for r in routed if r.reasons and r.reasons[0] == MINOR_LOGGED)
+    if minor:
+        reasons.append("%d claim(s) whose only concern was minor (one model's own view, rated low) were logged "
+                       "for sampled audit" % minor)
     if uncovered:
         reasons.append("%d claim(s) the library does not address were logged for sampled audit: no reviewer "
                        "or code concern about them" % uncovered)

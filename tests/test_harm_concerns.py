@@ -129,3 +129,38 @@ def test_the_review_page_shows_possible_harm_with_its_evidence(client, monkeypat
 def test_an_older_review_without_the_list_says_nothing_is_not_safe(client):  # noqa: F811
     page = client.get("/reviews/%s" % REVIEW).text
     assert "Possible harm (0)" in page and "not a finding that the item is safe" in page
+
+
+def hc(kind="reviewer_rating", severity=1, raised_by=("reviewer_a",), strength="model_judgement_only"):
+    from schemas.review_schema import HarmConcern
+    return HarmConcern(concern_type=kind, part="stem", what="w", severity=severity, raised_by=list(raised_by),
+                       strength=strength)
+
+
+def test_a_minor_concern_is_one_models_own_low_rated_view():
+    assert harm_concerns.is_minor(hc(severity=0)) and harm_concerns.is_minor(hc(kind="omission", severity=1))
+    assert not harm_concerns.is_minor(hc(severity=2))                                  # rated higher
+    assert not harm_concerns.is_minor(hc(raised_by=("reviewer_a", "reviewer_b")))       # two models agree
+    assert not harm_concerns.is_minor(hc(strength="uncurated_source"))                 # a source backs it
+    assert not harm_concerns.is_minor(hc(kind="possible_wrong_key", severity=None))    # unrated: never minor
+    assert harm_concerns.is_minor(hc(severity=2), max_severity=2)
+
+
+def test_the_rubric_sets_how_low_is_minor(monkeypatch):
+    from services import rubric_service
+    monkeypatch.setattr(rubric_service, "load_rubric", lambda: {"harm_concerns": {"minor_max_severity": 0}})
+    assert harm_concerns.is_minor(hc(severity=0)) and not harm_concerns.is_minor(hc(severity=1))
+
+
+def test_the_page_lists_minor_concerns_apart(client, monkeypatch):  # noqa: F811
+    from services import decision_service
+
+    minor = hc(severity=1).model_dump()
+    del minor["minor"]  # stored before the mark existed: the page works it out
+    minor["what"] = "a mild worry"
+    stored = {"harm_concerns": [hc(severity=3).model_dump(), minor]}
+    monkeypatch.setattr(decision_service, "review_detail",
+                        lambda rid, with_interactions=False: detail(ReviewJson=json.dumps(stored)))
+    page = client.get("/reviews/%s" % REVIEW).text
+    assert "Possible harm (1, plus 1 minor)" in page and "Minor (1)" in page
+    assert page.index("Minor (1)") < page.index("a mild worry")

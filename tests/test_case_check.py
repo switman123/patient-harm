@@ -10,6 +10,7 @@ from schemas.case_check_schema import CaseCheck, CaseDetailVerdict
 from schemas.claim_schema import Claim, ClaimSet, ProfileFact
 from schemas.item_schema import Item
 from services import rubric_service
+from test_reviewers import minor_off  # noqa: F401  (fixture)
 
 STEM = ("A 9-year-old boy has had fever for 3 weeks. A complete blood count shows a hemoglobin concentration of "
         "9.7 g/dL, leukocyte count 19,000/mm^3, and platelet count 800,000/mm^3. The serum C-reactive protein "
@@ -242,7 +243,7 @@ def test_a_broken_down_unit_is_cleared_by_its_parent_detail():
 
 @pytest.mark.parametrize("why", ["case check not consistent", "case check low confidence", "one case check",
                                  "a severity above 0", "a reviewer failed", "not a case detail", "switched off"])
-def test_low_confidence_still_counts_otherwise(why, monkeypatch):
+def test_low_confidence_still_counts_otherwise(why, monkeypatch, minor_off):
     crp = detail(1, CRP)
     a_check, b_check = verdict(crp), verdict(crp)
     reports, kind = _rated(crp), "case_detail"
