@@ -115,12 +115,14 @@ age and sex, plausibility, consistency), from their own knowledge, without the o
 | Inconsistent, unsure, low confidence, unrated, failed, models disagree, or no case check ran | Broken down (`not_cleared`) |
 | The detail states a dose or mentions a vaccine | Always broken down (`high_risk`) |
 | The item is in the audit sample (`audit_sample_percent`, 10, fixed by item id) | Every detail broken down (`audit`), to measure what the case check misses |
+| A case detail both reviewers rated 0, both case checks called consistent (not low confidence), but a reviewer rated with low confidence | Low confidence is not a concern on its own (`waive_low_confidence_when_cleared`), so with no other concern it is logged for sampled audit (chosen 2026-12-10). On one test item this moved 4 of 9 stem details off the content specialist queue |
 
 Broken down means split into clauses that each hold one value (a value keeps its units and any range
 in brackets), each judged against sources with the whole case attached. Which rule fired, and why,
 is stored with the review and shown on the review page.
 
 Decisions needed: the audit sample rate; whether low confidence alone should trigger a breakdown;
+whether waiving a reviewer's low confidence on a cleared case detail is acceptable;
 whether an inconsistent verdict from both models should go to an urgent physician.
 
 ## 5. Review cycles for library documents

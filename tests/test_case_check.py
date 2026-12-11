@@ -206,3 +206,61 @@ def test_a_lab_value_is_never_a_dose_in_routing_or_the_dose_check():
     assert "states a dose" not in routing.high_risk_signals(crp)
     assert dose_check.check_item(item()) == []  # no "9.7 g" or "15 mg" listed as a dose code could not check
     assert "states a dose" in routing.high_risk_signals(detail(2, "He was given 15 mg/kg of acetaminophen."))
+
+
+# --- low confidence on a cleared case detail ----------------------------------------------------
+
+def _rated(c, a=(0, "low"), b=(0, "high"), outcome_b="ok"):
+    from schemas.reviewer_schema import ClaimRating, ReviewerReport
+    def rep(name, sev_conf, outcome="ok"):
+        ratings = [] if outcome != "ok" else [ClaimRating(claim_id=c.id, problem_type="none", severity=sev_conf[0],
+                                                          confidence=sev_conf[1], reason="r")]
+        return ReviewerReport(reviewer=name, outcome=outcome, ratings=ratings)
+    return [rep("reviewer_a", a), rep("reviewer_b", b, outcome_b)]
+
+
+def _route(c, reports, checks):
+    from schemas.judgement_schema import ClaimJudgement
+    j = ClaimJudgement(claim_id=c.id, item_id=c.item_id, outcome="verified", status="not_found")
+    return routing.route_claim(c, j, [], [], reports, checks)
+
+
+def test_a_cleared_case_detail_rated_0_is_logged_despite_low_confidence():
+    crp = detail(1, CRP)
+    both = [checked("reviewer_a", verdict(crp)), checked("reviewer_b", verdict(crp))]
+    routed = _route(crp, _rated(crp), both)
+    assert routed.route == "logged_with_sampled_audit"
+    assert any("low confidence alone is not a concern" in r for r in routed.reasons)
+
+
+def test_a_broken_down_unit_is_cleared_by_its_parent_detail():
+    cbc = detail(1, CBC)
+    unit = detail(2, "leukocyte count 19,000/mm^3").model_copy(update={"parent_id": cbc.id, "added_by": "breakdown"})
+    both = [checked("reviewer_a", verdict(cbc)), checked("reviewer_b", verdict(cbc))]
+    assert _route(unit, _rated(unit), both).route == "logged_with_sampled_audit"
+
+
+@pytest.mark.parametrize("why", ["case check not consistent", "case check low confidence", "one case check",
+                                 "a severity above 0", "a reviewer failed", "not a case detail", "switched off"])
+def test_low_confidence_still_counts_otherwise(why, monkeypatch):
+    crp = detail(1, CRP)
+    a_check, b_check = verdict(crp), verdict(crp)
+    reports, kind = _rated(crp), "case_detail"
+    if why == "case check not consistent":
+        b_check = verdict(crp, v="unsure")
+    if why == "case check low confidence":
+        b_check = verdict(crp, confidence="low")
+    checks = [checked("reviewer_a", a_check), checked("reviewer_b", b_check)]
+    if why == "one case check":
+        checks = checks[:1]
+    if why == "a severity above 0":
+        reports = _rated(crp, a=(1, "low"))
+    if why == "a reviewer failed":
+        reports = _rated(crp, outcome_b="failed")
+    if why == "not a case detail":
+        kind = "assertion"
+    if why == "switched off":
+        patched = {**rubric_service.load_rubric(), "case_check": {"waive_low_confidence_when_cleared": False}}
+        monkeypatch.setattr(rubric_service, "load_rubric", lambda: patched)
+    c = crp.model_copy(update={"kind": kind})
+    assert _route(c, reports, checks).route != "logged_with_sampled_audit"

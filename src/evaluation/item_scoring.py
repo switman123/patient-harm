@@ -92,17 +92,20 @@ def reroute(review: ItemReview) -> ItemReview:
     """Rerun code checks and routing on a saved run, reusing its claims and judgements (no model call).
 
     Lets a rubric or code-check change be measured on a paid-for run at no model cost. The item
-    must still be in the configured item source; the patient-detail selection, blind answers
-    and reviewer ratings are kept as saved (a run from before step 4 has none).
+    must still be in the configured item source; the patient-detail selection, blind answers,
+    reviewer ratings, case checks and breakdowns are kept as saved (older runs have none).
     """
     from checks import dose_check, reference_check, restriction_check
     from services import item_bank_service
 
     item = item_bank_service.get_item(review.item_id)
-    return routing.review_item(item, review.claim_set, review.judgements, dose_check.check_item(item),
+    rerouted = routing.review_item(item, review.claim_set, review.judgements, dose_check.check_item(item),
                                reference_check.check_item(item, review.item_sources), restriction_check.check_item(item),
                                review.unchecked_claims, review.blind_answers,
-                               review.reviewer_reports if review.reviewer_reports else None)
+                               review.reviewer_reports if review.reviewer_reports else None,
+                               review.case_checks, review.breakdowns)
+    rerouted.item_sources = review.item_sources
+    return rerouted
 
 
 def _key(review: ItemReview) -> str:

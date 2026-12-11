@@ -16,6 +16,10 @@ these fixed rules fires (each Breakdown records which, and why):
                picked from the item id so the same items are always picked. Every stem detail is
                broken down, so the case check's miss rate can be measured, not assumed.
 
+Routing (checks/routing.py): a case detail both reviewer models rated severity 0, that both case
+checks cleared (consistent, not low confidence), is not held back from sampled audit just because a
+reviewer rated it with low confidence (rubric case_check.waive_low_confidence_when_cleared).
+
 A unit is a clause holding one value, split only at ", " or "; " outside parentheses, so a value
 keeps its units and any range in brackets ("15 mg/dL (normal < 10 mg/dL)" stays whole). A detail
 with no number splits by sentence. Every unit is an exact span of the stem, so its quote is
@@ -246,6 +250,24 @@ def break_down(item: Item, details: list[Claim], checks: list[CaseCheck]) -> tup
         breakdowns.append(Breakdown(claim_id=claim.id, rules=sorted(set(rules)), reasons=reasons,
                                     unit_ids=[u.id for u in made]))
     return units, breakdowns
+
+
+def low_confidence_waived() -> bool:
+    """Rubric case_check.waive_low_confidence_when_cleared (default true)."""
+    return bool(rubric_service.load_rubric().get("case_check", {}).get("waive_low_confidence_when_cleared", True))
+
+
+def cleared(claim: Claim, checks: list[CaseCheck] | None) -> bool:
+    """Every case check (two or more) ran and called this detail (or the detail it was split from)
+    consistent, none with low confidence."""
+    target = claim.parent_id or claim.id
+    if not checks or len(checks) < 2 or any(c.outcome != "ok" for c in checks):
+        return False
+    for check in checks:
+        v = next((x for x in check.verdicts if x.claim_id == target), None)
+        if v is None or v.verdict != "consistent" or v.confidence == "low":
+            return False
+    return True
 
 
 def routes_and_reasons(checks: list[CaseCheck], default_route: str) -> tuple[list[str], list[str]]:

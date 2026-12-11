@@ -59,7 +59,9 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
 9. Case check (rubric "case_check", checks/case_check.py): a stem case detail either reviewer model
    calls inconsistent for this patient routes the item at least to inconsistent_route; a failed
    case check routes it to the default route. The details code broke down are judged and routed
-   like any other claim.
+   like any other claim. With waive_low_confidence_when_cleared, a case detail every reviewer rated
+   0 and every case check cleared is not a concern just because a reviewer had low confidence, so
+   with no other concern it is logged for sampled audit (rule 8).
 
 Item risk is the worst known severity among its claims and item-level findings, never a sum,
 and None when nothing has been rated yet (which is not the same as "no risk").
@@ -198,9 +200,18 @@ def _reviewer_view(claim: Claim, reports: list[ReviewerReport] | None):
     return ratings, gap, agree, reasons
 
 
+def _waived_low_confidence(claim: Claim, ratings: list, reports: list[ReviewerReport] | None,
+                           case_checks: list[CaseCheck] | None) -> bool:
+    """A case detail every reviewer rated 0 and every case check cleared: low confidence alone is no concern."""
+    return (claim.kind == "case_detail" and case_check.low_confidence_waived() and bool(reports)
+            and len(ratings) == len(reports) >= 2 and all(r.severity == 0 for _, r in ratings)
+            and any(r.confidence == "low" for _, r in ratings) and case_check.cleared(claim, case_checks))
+
+
 def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: list[DoseFinding],
                 restriction_findings: list[RestrictionFinding] | None = None,
-                reviewer_reports: list[ReviewerReport] | None = None) -> RoutedClaim:
+                reviewer_reports: list[ReviewerReport] | None = None,
+                case_checks: list[CaseCheck] | None = None) -> RoutedClaim:
     restriction_findings = restriction_findings or []
     status = judgement.status if judgement and judgement.outcome != "failed" else None
     effective = item_status(claim.role, status)
@@ -210,11 +221,15 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
     severities += [r.severity for _, r in ratings]
     severity = max(severities) if severities else None
     verified = bool(judgement and judgement.outcome == "verified")
-    concern = (bool(signals) or not verified or agree is not True or bool(judgement and judgement.currency_flags)
-               or (severity is not None and severity >= 1))
+    waived = _waived_low_confidence(claim, ratings, reviewer_reports, case_checks)
+    concern = (bool(signals) or not verified or (agree is not True and not waived)
+               or bool(judgement and judgement.currency_flags) or (severity is not None and severity >= 1))
     route, reasons = _first_match(severity, effective, bool(signals), reviewer_gap=gap, reviewers_agree=agree,
                                   verified=verified, concern=concern)
     reasons += reviewer_reasons
+    if waived:
+        reasons.append("case detail: every reviewer rated it 0 and every case check called it consistent, so a "
+                       "reviewer's low confidence alone is not a concern")
     if judgement and judgement.currency_flags:
         web = rubric_service.load_rubric().get("web_search", {})
         flag_route = web.get("currency_flag_high_risk_route" if signals else "currency_flag_route", "standard_sme")
@@ -339,7 +354,7 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
         doses = _findings_for(claim, part_claims, dose_findings)
         limits = _findings_for(claim, part_claims, restriction_findings)
         attached.update(id(f) for f in [*doses, *limits])
-        routed.append(route_claim(claim, by_claim.get(claim.id), doses, limits, reviewer_reports))
+        routed.append(route_claim(claim, by_claim.get(claim.id), doses, limits, reviewer_reports, case_checks))
 
     routes = [r.route for r in routed]
     severities = [r.severity for r in routed if r.severity is not None]
