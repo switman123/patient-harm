@@ -30,7 +30,10 @@ from utils.llm_errors import LLMConfigError
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TRUSTED_DOMAINS = ("aap.org", "cdc.gov", "fda.gov", "dailymed.nlm.nih.gov")
+# Draft list for the committee (chosen 2026-12-10): AAP (with Red Book and its journals), CDC, FDA,
+# NIH (DailyMed, NCBI Bookshelf/StatPearls and PubMed Central, MedlinePlus), WHO, ACOG, the AHA,
+# and the pediatric rheumatology and infectious disease societies.
+DEFAULT_TRUSTED_DOMAINS = ("aap.org", "cdc.gov", "fda.gov", "nih.gov", "medlineplus.gov", "who.int", "acog.org", "heart.org", "ahajournals.org", "rheumatology.org", "idsociety.org", "pids.org")
 DEFAULT_MAX_RESULTS = 5
 DEFAULT_SEARCH_DEPTH = "basic"
 DEFAULT_MAX_PAGE_CHARS = 6000

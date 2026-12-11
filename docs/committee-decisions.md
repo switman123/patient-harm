@@ -200,18 +200,36 @@ whether low confidence alone should block logging.
 
 Settings: `"web_search"` in `configs/rubric.json`; `WebSearch` and `Tavily` in config.
 
-The curated library stays the authority. The web is used for one thing: noticing that guidance
-may have changed.
+The curated library stays the authority. The web is used for two things: noticing that guidance
+may have changed (the judge's currency flags), and the web check of points nothing in the library
+or the item's references confirmed (step 3, below).
 
 | Situation | Draft rule |
 | --- | --- |
-| Which sites | Only `WebSearch:TrustedDomains` and their subdomains (draft: aap.org, cdc.gov, fda.gov, dailymed.nlm.nih.gov). Results from any other site are dropped by code. |
+| Which sites | Only `WebSearch:TrustedDomains` and their subdomains. Draft, widened 2026-12-10: aap.org (with Red Book and AAP journals), cdc.gov, fda.gov, nih.gov (DailyMed, NCBI Bookshelf/StatPearls, PubMed Central, NIH institutes), medlineplus.gov, who.int, acog.org, heart.org and ahajournals.org (AHA statements, such as the Jones criteria), rheumatology.org, idsociety.org, pids.org. Results from any other site are dropped by code. nih.gov includes PubMed Central, which hosts any journal article, not only guidance. |
 | What leaves ABP | A query of at most 12 clinical keywords written by the judge. Code refuses one with exam wording, an option letter, or 6+ consecutive words copied from the item; the judge is told why. Every query sent is recorded. |
 | A web page agrees or says nothing new | No effect |
 | A trusted page states newer or different guidance than the library | A currency flag: the evidence status and severity are unchanged, the claim cannot be logged, and it goes to a standard SME, or to an urgent physician when the claim is high-risk |
 | The judge raises a flag code cannot confirm (page not returned, quote not word for word) | Treated the same, with the reason shown |
 | A high-risk claim (drug, dose, vaccine, care given, or the keyed answer) | The judge must search the web (`require_check_on_high_risk`). Code checks the tool trace: if no search was sent and answered (never called, every query refused by the guard, or every call failed), the judgement is needs_review with "web currency not checked", so "found nothing newer" is never confused with "never looked". A search that finds nothing counts as checked. Other claims may skip the web. |
 | Library currency sweep | For each current document with an `issuer_domain`, search that site for pages published since it. Each page found is a curator task; nothing edits the library. "None found" is not proof a document is current. |
+
+**Web check (step 3, rubric `"web_check"`, `WebSearch:CheckUnconfirmed`, default on when web search is on).**
+After the judge, a separate model with only `search_web` takes each claim whose status is not_found or
+partly_supported and looks up the points still not found. It sees the claim and the case, never the
+options, key or rationale. For each point it answers supports, contradicts or nothing found, with the
+page and a quote; code checks every quote word for word against the saved page.
+
+| Web check result | Draft rule |
+| --- | --- |
+| A trusted page contradicts a point (quote checked) | The evidence status is unchanged. A concern ("web contradicted" in the possible harm list): the claim goes at least to a standard SME (`contradicts_route`), or an urgent physician when the claim is high-risk |
+| A trusted page supports a point (quote checked) | Shown to the reviewers and on the page. Clears nothing: the status stays not_found or partly_supported, and the claim routes as before |
+| Nothing found | Shown as "nothing found", or "not searched" when no search was sent; no effect |
+| A fact about this patient only (their history, findings, own results) | "Not checkable": no website can confirm what happened to this patient, and an abnormal value is the case, not an error. Only general facts (normal ranges, units, criteria, timing, typical findings) are checked |
+| The web check failed, a quote is not on the page, or a point was not answered | A concern: the claim goes to a person with the reason |
+
+Decisions needed: whether a checked confirmation from a trusted site should ever let a claim be logged
+instead of reviewed; whether a contradiction on a low-risk claim belongs with a standard SME.
 
 Decisions needed: the trusted domain list; whether a flag on a non-high-risk claim should go to
 a content specialist instead of a standard SME; how often the sweep runs and who owns its tasks; whether the web check should be

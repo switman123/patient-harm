@@ -91,6 +91,7 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
     concerns, rebuilt = _harm_concerns(stored, item)
     case_rows, case_reviewers = _case_rows(stored)
     points_by_claim = {j["claim_id"]: j.get("points") or [] for j in stored.get("judgements") or []}
+    web_by_claim = {j["claim_id"]: j["web_check"] for j in stored.get("judgements") or [] if j.get("web_check")}
     by_option: dict[str, list[dict]] = {}
     for c in d["claims"]:
         if c["OptionLetter"]:
@@ -100,7 +101,7 @@ def _review_page(request: Request, review_id: str, status_code: int = 200, form:
                  item_sources=item_sources, concerns=concerns, concerns_rebuilt=rebuilt,
                  distractor_harm_evaluated=stored.get("distractor_harm_evaluated", True),
                  profile=(stored.get("claim_set") or {}).get("patient_profile") or [],
-                 case_rows=case_rows, case_reviewers=case_reviewers, points_by_claim=points_by_claim,
+                 case_rows=case_rows, case_reviewers=case_reviewers, points_by_claim=points_by_claim, web_by_claim=web_by_claim,
                  settings=settings, allowed_roles=allowed, csrf=csrf_token(review_id),
                  form=form or DecisionForm(), problems=problems or [], recorded=recorded)
 

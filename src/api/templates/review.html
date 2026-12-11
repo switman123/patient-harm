@@ -156,6 +156,23 @@
       {% endfor %}
     </table>
     {% endif %}
+    {% set web = web_by_claim.get(c.ClaimId) %}
+    {% if web %}
+    <p><b>Web check</b> of points the library did not confirm (uncurated pages: they never change the evidence status)
+      {% if web.outcome == "failed" %}<span class="bad">failed: {{ web.problems | join("; ") }}</span>
+      {% elif web.outcome == "needs_review" %}<span class="warn">needs review: {{ web.problems | join("; ") }}</span>{% endif %}</p>
+    {% if web.points %}
+    <table class="points">
+      <tr><th>Point</th><th>Trusted sites</th><th>Quote (checked word for word by code)</th></tr>
+      {% for p in web.points %}
+      <tr><td>{{ p.point }}</td>
+        <td><span class="{% if p.finding == 'web_contradicts' %}bad{% elif p.finding == 'web_silent' %}warn{% endif %}">{{ {"web_supports": "supports", "web_contradicts": "contradicts", "web_silent": "nothing found" if web.searched else "not searched", "web_not_applicable": "not checkable (about this patient)"}[p.finding] }}</span>
+          {% if p.explanation %}<br><span class="hint">{{ p.explanation }}</span>{% endif %}</td>
+        <td>{% if p.url %}<a href="{{ p.url }}" rel="noopener noreferrer">{{ p.url }}</a><br>"{{ p.quote }}"{% if not p.ok %} <span class="bad">(not verified: {{ p.reason }})</span>{% endif %}{% else %}-{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+    {% endif %}
     <details>
       <summary>Judge's evidence and trace</summary>
       {% if c.JudgeExplanation %}<p>{{ c.JudgeExplanation }}</p>{% endif %}

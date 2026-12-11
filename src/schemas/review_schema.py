@@ -116,7 +116,7 @@ EvidenceStrength = Literal["verified_library_passage", "code_calculation", "uncu
                            "model_judgement_only"]
 ConcernType = Literal["dose", "age_limit", "contradicted_fact", "reviewer_rating", "currency_flag",
                       "possible_wrong_key", "another_answer_defensible", "omission", "harmful_distractor",
-                      "reference_problem", "case_inconsistency"]
+                      "reference_problem", "case_inconsistency", "web_contradicted"]
 
 
 class ConcernEvidence(BaseModel):

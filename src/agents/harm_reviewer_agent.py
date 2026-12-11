@@ -120,6 +120,10 @@ def _evidence(judgement: ClaimJudgement | None) -> dict:
     flags = [{"url": f.url, "quote": f.quote, "note": f.note} for f in judgement.currency_flags if f.ok]
     if flags:  # checked word for word; possibly newer guidance than the library, not settled evidence
         view["web_currency_flags"] = flags
+    web = judgement.web_check
+    if web and web.outcome != "failed":  # uncurated pages, checked word for word; status is unchanged
+        view["web_check"] = [{"point": p.point, "finding": p.finding, "url": p.url, "quote": p.quote}
+                             for p in web.points if p.ok and p.finding in ("web_supports", "web_contradicts")]
     return view
 
 

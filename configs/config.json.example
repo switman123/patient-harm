@@ -44,7 +44,7 @@
     "AgentReasoningEffort": {},
     // Thinking tokens count against this limit (default 16000).
     "AgentMaxTokens": {},
-    // Model turns allowed in a tool loop (claim_judge) before the claim fails to a person (default 8).
+    // Model turns allowed in a tool loop (claim_judge, web_check) before the claim fails to a person (default 8).
     "AgentMaxTurns": {},
 
     // Claims judged in parallel.
@@ -173,10 +173,13 @@
 
     "WebSearch": {
         // Off by default. On: the claim judge gets search_web (currency flags only; the library stays
-        // the authority). The library-currency-sweep command needs only the key.
+        // the authority), and the web check looks up points nothing in the library confirmed.
+        // The library-currency-sweep command needs only the key.
         "Enabled": false,
+        // Step 3 web check (needs Enabled). Pages it finds never change a status or clear a claim.
+        "CheckUnconfirmed": true,
         // Every search is restricted to these domains and their subdomains. Draft list for the committee.
-        "TrustedDomains": ["aap.org", "cdc.gov", "fda.gov", "dailymed.nlm.nih.gov"],
+        "TrustedDomains": ["aap.org", "cdc.gov", "fda.gov", "nih.gov", "medlineplus.gov", "who.int", "acog.org", "heart.org", "ahajournals.org", "rheumatology.org", "idsociety.org", "pids.org"],
         "MaxResults": 5,
         "SearchDepth": "basic",
         "TimeoutSeconds": 30,

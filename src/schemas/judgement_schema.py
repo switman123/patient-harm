@@ -23,6 +23,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from schemas.web_check_schema import WebCheck
+
 EvidenceStatus = Literal["supported", "contradicted", "not_found", "conflicting", "expired"]
 ClaimStatus = Literal["supported", "contradicted", "not_found", "conflicting", "expired", "partly_supported"]
 JudgementOutcome = Literal["verified", "needs_review", "failed"]
@@ -113,6 +115,7 @@ class ClaimJudgement(BaseModel):
     citations: list[CitationResult] = Field(default_factory=list)  # every point's citations, in point order
     points: list[PointJudgement] = Field(default_factory=list)
     currency_flags: list[CurrencyFlagResult] = Field(default_factory=list)
+    web_check: WebCheck | None = None  # step 3: points not found, checked on trusted websites; never sets status
     problems: list[str] = Field(default_factory=list)
     library_version: str = ""
     tool_calls: list[dict] = Field(default_factory=list)

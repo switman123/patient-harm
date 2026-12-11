@@ -24,9 +24,9 @@ _BAD_STATUS = {"contradicted": "the evidence contradicts it",
 _SKIP_DOSE = {"not_checked", "rule_overdue"}   # "could not check" is not a harm finding
 _STRENGTH_ORDER = ["verified_library_passage", "code_calculation", "uncurated_source", "source_record",
                    "model_judgement_only"]
-_TYPE_ORDER = ["possible_wrong_key", "dose", "age_limit", "contradicted_fact", "case_inconsistency", "omission",
-               "reviewer_rating", "currency_flag", "another_answer_defensible", "reference_problem",
-               "harmful_distractor"]
+_TYPE_ORDER = ["possible_wrong_key", "dose", "age_limit", "contradicted_fact", "case_inconsistency",
+               "web_contradicted", "omission", "reviewer_rating", "currency_flag", "another_answer_defensible",
+               "reference_problem", "harmful_distractor"]
 
 
 def _strength(evidence: list[ConcernEvidence]) -> str:
@@ -75,8 +75,9 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
     ratings = [(rep.reviewer, rt) for rep in review.reviewer_reports for rt in rep.ratings
                if rt.claim_id == claim.id and rt.severity >= 1]
     flags = list(judgement.currency_flags) if judgement else []
+    web_against = judgement.web_check.contradicted() if judgement and judgement.web_check else []
     bad = _BAD_STATUS.get(rc.item_status or "")
-    if not (doses or ages or ratings or flags or bad):
+    if not (doses or ages or ratings or flags or bad or web_against):
         return None
 
     why, raised, evidence = [], [], []
@@ -107,6 +108,12 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
                                         note=f.reason if not f.ok else "retrieved %s" % f.retrieved))
     if flags:
         raised.append("claim judge (web search)")
+    for p in web_against:
+        why.append("web check: a trusted site contradicts \"%s\": %s" % (p.point, p.explanation))
+        evidence.append(ConcernEvidence(kind="web_page", source=p.url, quote=p.quote, verified=p.ok,
+                                        note="uncurated web page, retrieved %s" % p.retrieved))
+    if web_against:
+        raised.append("web check")
     for slot, rt in ratings:
         why.append("%s: severity %d, %s, %s confidence: %s" % (slot, rt.severity, rt.problem_type, rt.confidence,
                                                               rt.reason))
@@ -115,7 +122,7 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
                                         note="from the model's own knowledge; no source"))
 
     kind = ("dose" if doses else "age_limit" if ages else "contradicted_fact" if bad
-            else "reviewer_rating" if ratings else "currency_flag")
+            else "web_contradicted" if web_against else "reviewer_rating" if ratings else "currency_flag")
     return HarmConcern(concern_type=kind, part=claim.part, option=claim.option, item_text=claim.quote,
                        what=claim.proposition, why=why, severity=rc.severity, raised_by=raised, evidence=evidence,
                        strength=_strength(evidence), claim_id=claim.id, route=rc.route)

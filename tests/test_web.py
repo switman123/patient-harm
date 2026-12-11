@@ -229,3 +229,17 @@ def test_the_review_page_lists_each_point_of_a_teaching_point_with_its_evidence(
     page = client.get("/reviews/%s" % REVIEW).text
     assert "maximum 500 mg" in page and 'class="bad">contradicted' in page and 'DOC-1: "maximum 250 mg"' in page
     assert 'class="warn">not_found' in page
+
+
+def test_the_review_page_shows_the_web_check_of_unconfirmed_points(client, monkeypatch):
+    stored = {"judgements": [{"claim_id": "ITEM-002-v1-C05", "points": [], "web_check": {
+        "outcome": "verified", "searched": True, "problems": [], "points": [
+            {"point": "normal CRP below 10 mg/dL", "finding": "web_contradicts", "url": "https://www.cdc.gov/x",
+             "quote": "upper limit 1 mg/dL", "explanation": "CDC gives 1 mg/dL", "ok": True, "reason": ""},
+            {"point": "CRP 15 mg/dL", "finding": "web_silent", "url": "", "quote": "", "explanation": "",
+             "ok": True, "reason": ""}]}}]}
+    d = detail(ReviewJson=json.dumps(stored))
+    monkeypatch.setattr(decision_service, "review_detail", lambda rid, with_interactions=False: d)
+    page = client.get("/reviews/%s" % REVIEW).text
+    assert "Web check" in page and 'class="bad">contradicts' in page and 'class="warn">nothing found' in page
+    assert 'href="https://www.cdc.gov/x"' in page and '"upper limit 1 mg/dL"' in page

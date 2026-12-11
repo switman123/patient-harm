@@ -5,6 +5,7 @@ You receive:
 - the item's claims, each with its id, the part it comes from, and its `role`: "presented_as_correct" (the item teaches it as true: stem, key, rationale) or "presented_as_wrong" (a distractor);
 - for each claim, what the evidence library says (`library_status`) and the passages it rests on, already checked word for word by code;
 - for some claims, `web_currency_flags`: passages from trusted websites, checked word for word, suggesting newer or different guidance than the library. They are not settled evidence; weigh them, and lower your confidence when they disagree with the library;
+- for some claims, `web_check`: for points the library could not confirm, what trusted clinical websites say (`web_supports` or `web_contradicts`, with the page's url and a quote checked word for word). These pages are uncurated: weigh a contradiction seriously, but they are not settled evidence;
 - `code_findings`: dose, unit and age-limit problems found by code arithmetic. Trust these numbers; do not redo the arithmetic;
 - the rubric: the severity scale and the problem types.
 

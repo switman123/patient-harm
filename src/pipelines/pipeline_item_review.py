@@ -2,7 +2,8 @@
 
 Plain Python, not an LLM coordinator. Stages: code checks on the item text (dose and unit math,
 age restrictions, reference status; no model); the blind answer pass by every reviewer, which
-runs alongside claim extraction and judging because it needs neither; harm review of the judged
+runs alongside claim extraction and judging because it needs neither; the web check of points
+the judge could not confirm (step 3, when web search is enabled); harm review of the judged
 claims by every reviewer, independently and in parallel; then rubric routing in code.
 Reviewers are the rubric's "reviewers.slots" (reviewer_a: Claude; reviewer_b: a second vendor
 through the LiteLLM proxy).
@@ -36,9 +37,10 @@ own scope, so nothing has to cross the thread pools.
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
-from agents import blind_answer_agent, case_check_agent, claim_extraction_agent, claim_judge_agent, harm_reviewer_agent
+from agents import (blind_answer_agent, case_check_agent, claim_extraction_agent, claim_judge_agent, harm_reviewer_agent,
+                    web_check_agent)
 from checks.citation_check import build_judgement
-from checks import case_check, distractor_harm, dose_check, reference_check, restriction_check, routing
+from checks import case_check, distractor_harm, dose_check, reference_check, restriction_check, routing, web_check as web_confirm
 from checks.claim_validation import build_claim_set
 from checks.reviewer_validation import build_blind_answer, build_reviewer_report
 from schemas.case_check_schema import CaseCheck
@@ -157,6 +159,47 @@ def judge_claims(claims: list[Claim], tracker: UsageTracker, client=None,
     workers = max(1, int(config.get("Pipeline:MaxWorkers", DEFAULT_MAX_WORKERS)))
     with ThreadPoolExecutor(max_workers=min(workers, len(claims))) as pool:
         return list(pool.map(lambda c: judge_claim(c, tracker, client, item, sources, profile), claims))
+
+
+def check_on_web(claim: Claim, judgement: ClaimJudgement, tracker: UsageTracker, client, item: Item | None = None,
+                 profile: list[ProfileFact] | None = None) -> ClaimJudgement:
+    """Step 3: look up the claim's points not found on trusted websites, and attach what was found.
+
+    Returns the judgement unchanged when there is nothing to check, or with `web_check` set. A
+    failed web check is recorded as failed (the claim goes to a person); it never stops the review.
+    """
+    points = web_confirm.points_to_check(claim, judgement)
+    if not points:
+        return judgement
+    with telemetry.scope(item_id=claim.item_id, item_version=claim.item_version, claim_id=claim.id,
+                         agent=web_check_agent.AGENT):
+        sha, model = web_check_agent.prompt_sha256(), llm_clients.get_agent_model(web_check_agent.AGENT)
+        session = ToolSession(web_check_agent.AGENT, guard_texts=guard_texts(item, claim))
+        try:
+            raw = web_check_agent.check(claim, points, client, tracker, session, context=case_context(item, profile))
+        except _ITEM_FAILURES as exc:
+            logger.error("web check failed for %s: %s: %s", claim.id, type(exc).__name__, exc)
+            result = web_confirm.failed("web check call failed (%s): %s" % (type(exc).__name__, exc),
+                                        tool_calls=session.trace, prompt_sha256=sha, model=model)
+        else:
+            result = web_confirm.build_web_check(points, raw, session.web_pages, tool_calls=session.trace,
+                                                 prompt_sha256=sha, model=model)
+    if result.outcome != "verified":
+        logger.warning("web check for %s is %s: %s", claim.id, result.outcome, "; ".join(result.problems))
+    return judgement.model_copy(update={"web_check": result})
+
+
+def check_on_web_all(claims: list[Claim], judgements: list[ClaimJudgement], tracker: UsageTracker, client=None,
+                     item: Item | None = None, profile: list[ProfileFact] | None = None) -> list[ClaimJudgement]:
+    """check_on_web for every judged claim, in parallel; judgements come back in the same order."""
+    if not web_confirm.enabled() or not any(web_confirm.points_to_check(c, j) for c, j in zip(claims, judgements)):
+        return judgements
+    if client is None:
+        client = llm_clients.get_llm_client(web_check_agent.AGENT)
+    workers = max(1, int(config.get("Pipeline:MaxWorkers", DEFAULT_MAX_WORKERS)))
+    with ThreadPoolExecutor(max_workers=min(workers, len(claims))) as pool:
+        return list(pool.map(lambda cj: check_on_web(cj[0], cj[1], tracker, client, item, profile),
+                             zip(claims, judgements)))
 
 
 ANSWER_CHOICE_REASON = "answer choice (a bare label): the blind answer tests whether the key is right"
@@ -282,7 +325,8 @@ def fetched_sources(item: Item, store: "source_store_service.SourceStore | None"
 
 
 def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_client=None,
-                reviewers: dict | None = None, sources: list[FetchedSource] | None = None) -> ItemReview:
+                reviewers: dict | None = None, sources: list[FetchedSource] | None = None,
+                web_client=None) -> ItemReview:
     """Code checks, blind answers, extraction, judging, harm review and routing for one item.
 
     `reviewers` maps slot -> client; None builds them from config, {} runs no reviewers (as
@@ -305,6 +349,7 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
         claim_set = claim_set.model_copy(update={"claims": claim_set.claims + units})
         to_judge, unchecked = select_for_judging(claim_set.claims)
         judgements = judge_claims(to_judge, tracker, judge_client, item, sources, claim_set.patient_profile)
+        judgements = check_on_web_all(to_judge, judgements, tracker, web_client, item, claim_set.patient_profile)
         blind_answers = [f.result() for f in blind]
         reports = None
         if reviewers:

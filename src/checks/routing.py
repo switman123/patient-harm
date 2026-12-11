@@ -56,6 +56,11 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    goes to without_concern_route (sampled audit) with that reason, and the item counts such claims.
    "Not found" is never read as "fine": the reason says the library does not address it.
    "partly_supported" (step 2c: some points supported, the rest not found) routes the same way.
+10. Web check (rubric "web_check", checks/web_check.py, build step 3): points the judge could not
+   confirm are looked up on trusted websites. A checked quote from a trusted page that contradicts
+   a point routes the claim at least to contradicts_route (contradicts_high_risk_route when
+   high-risk) and is a concern; a web check that failed or could not be checked is a concern. A
+   page that supports a point is shown to people but never changes the status or clears a claim.
 9. Case check (rubric "case_check", checks/case_check.py): a stem case detail either reviewer model
    calls inconsistent for this patient routes the item at least to inconsistent_route; a failed
    case check routes it to the default route. The details code broke down are judged and routed
@@ -75,6 +80,7 @@ from checks.quote_check import normalize
 from schemas.claim_schema import Claim, ClaimSet
 from schemas.item_schema import Item
 from schemas.judgement_schema import ClaimJudgement
+from schemas.web_check_schema import WebCheck
 from schemas.review_schema import (DoseFinding, ItemReview, ReferenceFinding, RestrictionFinding, RoutedClaim,
                                    UncheckedClaim)
 from schemas.case_check_schema import Breakdown, CaseCheck
@@ -208,6 +214,32 @@ def _waived_low_confidence(claim: Claim, ratings: list, reports: list[ReviewerRe
             and any(r.confidence == "low" for _, r in ratings) and case_check.cleared(claim, case_checks))
 
 
+def _web_check_route(route: str, reasons: list[str], web: WebCheck, high_risk: bool) -> str:
+    """Step 3: a trusted page that contradicts a point routes like a currency flag; support is shown only."""
+    settings = rubric_service.load_rubric().get("web_check", {})
+    if web.contradicted():
+        to = settings.get("contradicts_high_risk_route" if high_risk else "contradicts_route", "standard_sme")
+        if _most_urgent([route, to]) == to and to != route:
+            route = to
+            reasons.insert(0, "web check: a trusted site contradicts a point%s" % (" of a high-risk claim"
+                                                                                   if high_risk else ""))
+    if web.outcome == "failed":
+        reasons.append("web check failed: %s" % "; ".join(web.problems))
+    elif web.outcome == "needs_review":
+        reasons.append("web check needs review: %s" % "; ".join(web.problems))
+    for p in web.points:
+        if p.finding == "web_not_applicable":
+            reasons.append("web: not checkable on the web (a fact about this patient): \"%s\"" % p.point)
+        elif p.finding == "web_silent":
+            reasons.append("web: %s for \"%s\"" % ("nothing found on trusted sites" if web.searched
+                                                    else "not searched", p.point))
+        else:
+            reasons.append("web: %s \"%s\": %s \"%s\"%s" % (
+                "contradicts" if p.finding == "web_contradicts" else "supports (uncurated; a person still confirms)",
+                p.point, p.url, p.quote, "" if p.ok else " (not checked: %s)" % p.reason))
+    return route
+
+
 def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: list[DoseFinding],
                 restriction_findings: list[RestrictionFinding] | None = None,
                 reviewer_reports: list[ReviewerReport] | None = None,
@@ -222,7 +254,9 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
     severity = max(severities) if severities else None
     verified = bool(judgement and judgement.outcome == "verified")
     waived = _waived_low_confidence(claim, ratings, reviewer_reports, case_checks)
-    concern = (bool(signals) or not verified or (agree is not True and not waived)
+    web_result = judgement.web_check if judgement else None
+    web_concern = bool(web_result and (web_result.outcome != "verified" or web_result.contradicted()))
+    concern = (bool(signals) or not verified or (agree is not True and not waived) or web_concern
                or bool(judgement and judgement.currency_flags) or (severity is not None and severity >= 1))
     route, reasons = _first_match(severity, effective, bool(signals), reviewer_gap=gap, reviewers_agree=agree,
                                   verified=verified, concern=concern)
@@ -240,6 +274,8 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
             reasons.append("web: %s %s: \"%s\"%s" % ("newer or conflicting guidance may exist at" if f.ok
                                                        else "unchecked flag from", f.url, f.quote,
                                                        "" if f.ok else " (%s)" % f.reason))
+    if web_result:
+        route = _web_check_route(route, reasons, web_result, bool(signals))
     if signals:
         reasons.append("high-risk: %s" % "; ".join(signals))
     if effective == "distractor_supported":

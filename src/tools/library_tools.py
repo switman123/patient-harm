@@ -38,7 +38,7 @@ SEARCH_WEB = web_tools.SEARCH_WEB
 # Explicitly scoped tool lists. Extraction, blind answer, reviewers and comment extraction have none.
 AGENT_TOOLS = {"claim_judge": [SEARCH_LIBRARY, GET_DOCUMENT]}
 # Tools an agent gets only when web search is enabled in config.
-AGENT_WEB_TOOLS = {"claim_judge": [SEARCH_WEB]}
+AGENT_WEB_TOOLS = {"claim_judge": [SEARCH_WEB], "web_check": [SEARCH_WEB]}
 
 _DOC_FIELDS = ("source", "doc_type", "authority_level", "status", "superseded_by")
 DEFAULT_SOURCE_PASSAGES = 4
