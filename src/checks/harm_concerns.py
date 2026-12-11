@@ -14,7 +14,7 @@ as model judgement and never as cited or verified.
 
 from schemas.claim_schema import Claim
 from schemas.item_schema import Item
-from schemas.review_schema import ConcernEvidence, DoseFinding, HarmConcern, ItemReview, RestrictionFinding
+from schemas.review_schema import ConcernEvidence, DoseFinding, HarmConcern, ItemReview, LabFinding, RestrictionFinding
 
 # Item statuses that mean the evidence cuts against the item as written (see routing.item_status).
 _BAD_STATUS = {"contradicted": "the evidence contradicts it",
@@ -24,7 +24,7 @@ _BAD_STATUS = {"contradicted": "the evidence contradicts it",
 _SKIP_DOSE = {"not_checked", "rule_overdue"}   # "could not check" is not a harm finding
 _STRENGTH_ORDER = ["verified_library_passage", "code_calculation", "uncurated_source", "source_record",
                    "model_judgement_only"]
-_TYPE_ORDER = ["possible_wrong_key", "dose", "age_limit", "contradicted_fact", "case_inconsistency",
+_TYPE_ORDER = ["possible_wrong_key", "dose", "age_limit", "lab_value", "contradicted_fact", "case_inconsistency",
                "web_contradicted", "omission", "reviewer_rating", "currency_flag", "another_answer_defensible",
                "reference_problem", "harmful_distractor"]
 
@@ -53,6 +53,16 @@ def _dose_evidence(f: DoseFinding) -> ConcernEvidence:
                                f.stated, f.expected, "; weight %s kg" % f.weight_kg if f.weight_kg else ""))
 
 
+def _lab_evidence(f: LabFinding) -> ConcernEvidence:
+    return ConcernEvidence(kind="code_calculation", source="lab table %s (%s)" % (
+        f.table_version, "curated" if f.curated else "row not yet confirmed by a curator"),
+        verified=True, note="stated %s; table %s" % (f.stated, f.expected or "no range for this patient"))
+
+
+def _lab_why(f: LabFinding) -> str:
+    return "code lab check: %s %s (%s)" % (f.name, ", ".join(f.problems), "; ".join(f.notes))
+
+
 def _age_evidence(f: RestrictionFinding) -> ConcernEvidence:
     return ConcernEvidence(kind="code_calculation", source="age limit in %s" % f.doc_id, quote=f.quote, verified=True,
                            note="minimum %s months; patient %s" % (
@@ -72,12 +82,13 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
     judgement = next((j for j in review.judgements if j.claim_id == claim.id), None)
     doses = [f for f in rc.dose_findings if set(f.problems) - _SKIP_DOSE]
     ages = [f for f in rc.restriction_findings if "below_min_age" in f.problems]
+    labs = [f for f in rc.lab_findings if f.problems]
     ratings = [(rep.reviewer, rt) for rep in review.reviewer_reports for rt in rep.ratings
                if rt.claim_id == claim.id and rt.severity >= 1]
     flags = list(judgement.currency_flags) if judgement else []
     web_against = judgement.web_check.contradicted() if judgement and judgement.web_check else []
     bad = _BAD_STATUS.get(rc.item_status or "")
-    if not (doses or ages or ratings or flags or bad or web_against):
+    if not (doses or ages or labs or ratings or flags or bad or web_against):
         return None
 
     why, raised, evidence = [], [], []
@@ -91,6 +102,11 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
         evidence.append(_age_evidence(f))
     if ages:
         raised.append("code age check")
+    for f in labs:
+        why.append(_lab_why(f))
+        evidence.append(_lab_evidence(f))
+    if labs:
+        raised.append("code lab check")
     if bad and judgement:
         why.append("claim judge: %s (%s). %s" % (bad, rc.evidence_status, judgement.explanation))
         why += ["point %s: %s" % (p.status, p.point) for p in judgement.points
@@ -121,7 +137,7 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
         evidence.append(ConcernEvidence(kind="model_judgement", source=_model(review.reviewer_reports, slot),
                                         note="from the model's own knowledge; no source"))
 
-    kind = ("dose" if doses else "age_limit" if ages else "contradicted_fact" if bad
+    kind = ("dose" if doses else "age_limit" if ages else "lab_value" if labs else "contradicted_fact" if bad
             else "web_contradicted" if web_against else "reviewer_rating" if ratings else "currency_flag")
     return HarmConcern(concern_type=kind, part=claim.part, option=claim.option, item_text=claim.quote,
                        what=claim.proposition, why=why, severity=rc.severity, raised_by=raised, evidence=evidence,
@@ -130,6 +146,7 @@ def _claim_concern(claim: Claim, review: ItemReview) -> HarmConcern | None:
 
 def _unclaimed_code_findings(review: ItemReview) -> list[HarmConcern]:
     attached = {_dose_key(f) for rc in review.routed_claims for f in [*rc.dose_findings, *rc.restriction_findings]}
+    attached_labs = {(f.part, f.option, f.text, f.analyte) for rc in review.routed_claims for f in rc.lab_findings}
     out = []
     for f in review.dose_findings:
         if _dose_key(f) not in attached and set(f.problems) - _SKIP_DOSE and f.severity is not None:
@@ -145,6 +162,12 @@ def _unclaimed_code_findings(review: ItemReview) -> list[HarmConcern]:
                                    what="%s below its minimum age" % f.drug, why=list(f.notes),
                                    severity=f.severity, raised_by=["code age check"],
                                    evidence=[_age_evidence(f)], strength="code_calculation"))
+    for f in review.lab_findings:
+        if (f.part, f.option, f.text, f.analyte) not in attached_labs and f.problems and f.severity is not None:
+            out.append(HarmConcern(concern_type="lab_value", part=f.part, option=f.option, item_text=f.text,
+                                   what="%s: %s" % (f.name, ", ".join(f.problems)), why=[_lab_why(f)],
+                                   severity=f.severity, raised_by=["code lab check"],
+                                   evidence=[_lab_evidence(f)], strength="code_calculation"))
     return out
 
 

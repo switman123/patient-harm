@@ -1,7 +1,7 @@
 """Item review pipeline: the order of stages and what happens when one fails.
 
 Plain Python, not an LLM coordinator. Stages: code checks on the item text (dose and unit math,
-age restrictions, reference status; no model); the blind answer pass by every reviewer, which
+age restrictions, lab values and normal ranges, reference status; no model); the blind answer pass by every reviewer, which
 runs alongside claim extraction and judging because it needs neither; the web check of points
 the judge could not confirm (step 3, when web search is enabled); harm review of the judged
 claims by every reviewer, independently and in parallel; then rubric routing in code.
@@ -40,13 +40,14 @@ from concurrent.futures import ThreadPoolExecutor
 from agents import (blind_answer_agent, case_check_agent, claim_extraction_agent, claim_judge_agent, harm_reviewer_agent,
                     web_check_agent)
 from checks.citation_check import build_judgement
-from checks import case_check, distractor_harm, dose_check, reference_check, restriction_check, routing, web_check as web_confirm
+from checks import (case_check, distractor_harm, dose_check, lab_check, reference_check, restriction_check, routing,
+                    web_check as web_confirm)
 from checks.claim_validation import build_claim_set
 from checks.reviewer_validation import build_blind_answer, build_reviewer_report
 from schemas.case_check_schema import CaseCheck
 from schemas.claim_schema import Claim, ClaimSet, ProfileFact
 from schemas.judgement_schema import ClaimJudgement
-from schemas.review_schema import DoseFinding, ItemReview, RestrictionFinding, UncheckedClaim
+from schemas.review_schema import DoseFinding, ItemReview, LabFinding, RestrictionFinding, UncheckedClaim
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
 from schemas.item_schema import Item
 from schemas.library_schema import FetchedSource
@@ -279,7 +280,8 @@ def _run_case_check(item: Item, details: list[Claim], profile: list[ProfileFact]
     return check
 
 
-def code_finding_notes(dose_findings: list[DoseFinding], restriction_findings: list[RestrictionFinding]) -> list[str]:
+def code_finding_notes(dose_findings: list[DoseFinding], restriction_findings: list[RestrictionFinding],
+                       lab_findings: list[LabFinding] | None = None) -> list[str]:
     """Code's findings in words, for the reviewers. Only those with a problem."""
     notes = []
     for f in dose_findings:
@@ -290,6 +292,9 @@ def code_finding_notes(dose_findings: list[DoseFinding], restriction_findings: l
         if f.problems:
             where = "%s %s" % (f.part, f.option) if f.option else f.part
             notes.append("%s: %s: %s (%s)" % (where, f.drug, ", ".join(f.problems), "; ".join(f.notes)))
+    for f in lab_findings or []:
+        where = "%s %s" % (f.part, f.option) if f.option else f.part
+        notes.append("%s: %s: %s (%s)" % (where, f.stated, ", ".join(f.problems), "; ".join(f.notes)))
     return notes
 
 
@@ -337,6 +342,7 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
     sources = list(sources or [])
     dose_findings = dose_check.check_item(item)
     restriction_findings = restriction_check.check_item(item)
+    lab_findings = lab_check.check_item(item)
     reference_findings = reference_check.check_item(item, sources)
     with ThreadPoolExecutor(max_workers=max(1, len(reviewers))) as pool:
         blind = [pool.submit(blind_answer, item, slot, tracker, client) for slot, client in reviewers.items()]
@@ -353,11 +359,12 @@ def review_item(item: Item, tracker: UsageTracker, extract_client=None, judge_cl
         blind_answers = [f.result() for f in blind]
         reports = None
         if reviewers:
-            notes = code_finding_notes(dose_findings, restriction_findings)
+            notes = code_finding_notes(dose_findings, restriction_findings, lab_findings)
             reports = [f.result() for f in [pool.submit(harm_review, item, to_judge, judgements, notes, slot, tracker,
                                                         client) for slot, client in reviewers.items()]]
     review = routing.review_item(item, claim_set, judgements, dose_findings, reference_findings,
-                                 restriction_findings, unchecked, blind_answers, reports, checks, breakdowns)
+                                 restriction_findings, unchecked, blind_answers, reports, checks, breakdowns,
+                                 lab_findings)
     review.item_sources = sources
     logger.info("%s v%d routed to %s (risk %s)", item.id, item.version, review.route, review.risk)
     return review

@@ -275,3 +275,40 @@ a content specialist produced about 20 claims per item, mostly noise (chosen 202
 On those 10 items: 207 claims to a content specialist became 72; no item's route changed.
 `only_with_concern: false` restores the old rule. Decision needed: whether the committee accepts
 logging unsupported claims that nobody raised a concern about, and the audit sample rate for them.
+
+## 10. Lab values and normal ranges (build step 4)
+
+Settings: `"lab_check"` in `configs/rubric.json`; the table is `data/raw/lab_reference.json` (`LabTable:Path`).
+
+Two reviewer models both caught MOCAPEDS-342's "CRP 15 mg/dL (normal < 10 mg/dL)" in one run and
+rated it severity 0 in the next. A wrong normal range or unit is arithmetic, so code checks it,
+the same way every time, like dose math.
+
+| Code finds | Draft rule |
+| --- | --- |
+| A normal range the item states that is more than a factor of 2 (`range_tolerance_ratio`) from every table range for the patient's age and sex | `range_mismatch`, severity 2 |
+| A value in a unit the lab is never reported in (e.g. CRP in g/dL) | `unexpected_unit`, severity 2 |
+| A value that cannot occur in a living child (outside the row's `possible` band) | `implausible_value`, severity 2 |
+| A patient value outside the normal range | Nothing: that is the case being described |
+| The patient's age is not stated | Every age band is tried; flagged only when none fits |
+| A finding in a distractor | Recorded without a severity |
+
+A finding attaches to the claims that quote its sentence and routes like a dose finding (severity
+2: a standard SME); one no claim quotes still routes the item. It appears in the possible harm list
+as "lab value" with the table row as evidence.
+
+What code reads, and skips on purpose (a skipped value is still seen by the reviewer models):
+a lab named in another fluid or a solution (urine sodium, CSF glucose, potassium added to IV fluids);
+a result with no unit the table knows ("Glucose | 2+", "Hemoglobin A1c | 5.6%"); and a "(normal ...)"
+note anywhere but right after the value, so a lab table's note for the next row is not misread.
+
+First sweep (2026-12-10, code only, all 1,390 MOCAPeds items): 8 findings in 7 items, each a real
+error in the item: hemoglobin written in mg/dL (5 sentences in 4 items), CRP in g/L, glucose in
+g/dL, and MOCAPEDS-342's CRP normal range. Before the parsing limits above, the same sweep gave 28
+findings, 20 of them false (mostly urine sodium and the next row's normal range).
+
+The table (CRP, ESR, hemoglobin, leukocytes, platelets, sodium, potassium, glucose) was written as a
+draft to make the check work. **Every row is uncurated** (`"curated": false`, empty `source`), and
+findings say so. Decisions needed: who curates the table and against which source; which labs to
+add; whether a factor of 2 is the right tolerance; the severity of each finding.
+

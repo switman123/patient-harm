@@ -56,6 +56,9 @@ Decisions made here that the rubric text does not spell out (see docs/committee-
    goes to without_concern_route (sampled audit) with that reason, and the item counts such claims.
    "Not found" is never read as "fine": the reason says the library does not address it.
    "partly_supported" (step 2c: some points supported, the rest not found) routes the same way.
+11. Lab check (rubric "lab_check", checks/lab_check.py, build step 4): a stated normal range, unit or
+   impossible value code finds wrong against the lab table is a code finding with a severity floor,
+   attached to the claims that quote it like a dose finding; one no claim quotes routes the item.
 10. Web check (rubric "web_check", checks/web_check.py, build step 3): points the judge could not
    confirm are looked up on trusted websites. A checked quote from a trusted page that contradicts
    a point routes the claim at least to contradicts_route (contradicts_high_risk_route when
@@ -81,7 +84,7 @@ from schemas.claim_schema import Claim, ClaimSet
 from schemas.item_schema import Item
 from schemas.judgement_schema import ClaimJudgement
 from schemas.web_check_schema import WebCheck
-from schemas.review_schema import (DoseFinding, ItemReview, ReferenceFinding, RestrictionFinding, RoutedClaim,
+from schemas.review_schema import (DoseFinding, ItemReview, LabFinding, ReferenceFinding, RestrictionFinding, RoutedClaim,
                                    UncheckedClaim)
 from schemas.case_check_schema import Breakdown, CaseCheck
 from schemas.reviewer_schema import BlindAnswer, ReviewerReport
@@ -243,13 +246,15 @@ def _web_check_route(route: str, reasons: list[str], web: WebCheck, high_risk: b
 def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: list[DoseFinding],
                 restriction_findings: list[RestrictionFinding] | None = None,
                 reviewer_reports: list[ReviewerReport] | None = None,
-                case_checks: list[CaseCheck] | None = None) -> RoutedClaim:
+                case_checks: list[CaseCheck] | None = None,
+                lab_findings: list[LabFinding] | None = None) -> RoutedClaim:
     restriction_findings = restriction_findings or []
+    lab_findings = lab_findings or []
     status = judgement.status if judgement and judgement.outcome != "failed" else None
     effective = item_status(claim.role, status)
     signals = high_risk_signals(claim)
     ratings, gap, agree, reviewer_reasons = _reviewer_view(claim, reviewer_reports)
-    severities = [f.severity for f in [*dose_findings, *restriction_findings] if f.severity is not None]
+    severities = [f.severity for f in [*dose_findings, *restriction_findings, *lab_findings] if f.severity is not None]
     severities += [r.severity for _, r in ratings]
     severity = max(severities) if severities else None
     verified = bool(judgement and judgement.outcome == "verified")
@@ -292,10 +297,12 @@ def route_claim(claim: Claim, judgement: ClaimJudgement | None, dose_findings: l
             reasons.append("code dose check: %s (%s; expected %s)" % (", ".join(f.problems), f.stated, f.expected))
     for f in restriction_findings:
         reasons.append("code age check: %s (%s)" % (", ".join(f.problems), "; ".join(f.notes)))
+    for f in lab_findings:
+        reasons.append("code lab check: %s (%s)" % (", ".join(f.problems), "; ".join(f.notes)))
     return RoutedClaim(claim_id=claim.id, part=claim.part, option=claim.option, role=claim.role, topic=claim.topic,
                        evidence_status=status, item_status=effective, severity=severity, route=route,
                        reasons=reasons, dose_findings=dose_findings, restriction_findings=restriction_findings,
-                       high_risk_signals=signals,
+                       lab_findings=lab_findings, high_risk_signals=signals,
                        reviewer_severities={name: r.severity for name, r in ratings},
                        reviewer_gap=gap, reviewers_agree=agree)
 
@@ -375,9 +382,11 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
                 blind_answers: list[BlindAnswer] | None = None,
                 reviewer_reports: list[ReviewerReport] | None = None,
                 case_checks: list[CaseCheck] | None = None,
-                breakdowns: list[Breakdown] | None = None) -> ItemReview:
+                breakdowns: list[Breakdown] | None = None,
+                lab_findings: list[LabFinding] | None = None) -> ItemReview:
     """Route every judged claim, code finding and reviewer result; the item takes the most urgent route."""
     restriction_findings = restriction_findings or []
+    lab_findings = lab_findings or []
     unchecked = unchecked or []
     skipped = {u.claim_id for u in unchecked}
     default = rubric_service.load_rubric()["default_route"]
@@ -389,8 +398,9 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
         part_claims = [c for c in claim_set.claims if c.part == claim.part and c.option == claim.option]
         doses = _findings_for(claim, part_claims, dose_findings)
         limits = _findings_for(claim, part_claims, restriction_findings)
-        attached.update(id(f) for f in [*doses, *limits])
-        routed.append(route_claim(claim, by_claim.get(claim.id), doses, limits, reviewer_reports, case_checks))
+        labs = _findings_for(claim, part_claims, lab_findings)
+        attached.update(id(f) for f in [*doses, *limits, *labs])
+        routed.append(route_claim(claim, by_claim.get(claim.id), doses, limits, reviewer_reports, case_checks, labs))
 
     routes = [r.route for r in routed]
     severities = [r.severity for r in routed if r.severity is not None]
@@ -399,7 +409,7 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
     if uncovered:
         reasons.append("%d claim(s) the library does not address were logged for sampled audit: no reviewer "
                        "or code concern about them" % uncovered)
-    for f in [*dose_findings, *restriction_findings]:  # a code finding with no claim still routes the item
+    for f in [*dose_findings, *restriction_findings, *lab_findings]:  # a code finding with no claim still routes the item
         if id(f) not in attached and f.severity is None and {"not_checked", "age_unknown", "rule_overdue"} & set(f.problems):
             reasons.append("unclaimed code finding in %s: %s (%s)" % (f.part, ", ".join(f.problems), "; ".join(f.notes)))
         if id(f) not in attached and f.severity is not None:
@@ -452,7 +462,7 @@ def review_item(item: Item, claim_set: ClaimSet, judgements: list[ClaimJudgement
 
     review = ItemReview(item_id=item.id, item_version=item.version, claim_set=claim_set, judgements=judgements,
                         dose_findings=dose_findings, restriction_findings=restriction_findings,
-                        reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
+                        lab_findings=lab_findings, reference_findings=reference_findings, routed_claims=routed, unchecked_claims=unchecked,
                         blind_answers=blind_answers or [], reviewer_reports=reviewer_reports or [],
                         harmful_distractors=harmful, distractor_harm_evaluated=evaluated,
                         case_checks=case_checks or [], breakdowns=breakdowns or [],

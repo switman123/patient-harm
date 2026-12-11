@@ -52,10 +52,10 @@ def _signals(review: ItemReview, part: str) -> tuple[list[str], list[str]]:
             strong.append("%s %s" % (name, c.item_status))
         elif c.severity is not None:
             strong.append("%s severity %d" % (name, c.severity))
-    for f in [*review.dose_findings, *review.restriction_findings]:
+    for f in [*review.dose_findings, *review.restriction_findings, *review.lab_findings]:
         if f.part != part or not f.problems:
             continue
-        label = "code %s %s" % (", ".join(f.problems), f.text if len(f.text) <= 40 else f.drug)
+        label = "code %s %s" % (", ".join(f.problems), f.text if len(f.text) <= 40 else getattr(f, "drug", "") or getattr(f, "name", ""))
         (strong if f.severity is not None else weak if _WEAK_PROBLEMS & set(f.problems) else []).append(label)
     if part == "rationale":  # references back the rationale
         strong += ["reference %s %s" % (r.doc_id, r.problem) for r in review.reference_findings]
@@ -95,7 +95,7 @@ def reroute(review: ItemReview) -> ItemReview:
     must still be in the configured item source; the patient-detail selection, blind answers,
     reviewer ratings, case checks and breakdowns are kept as saved (older runs have none).
     """
-    from checks import dose_check, reference_check, restriction_check
+    from checks import dose_check, lab_check, reference_check, restriction_check
     from services import item_bank_service
 
     item = item_bank_service.get_item(review.item_id)
@@ -103,7 +103,7 @@ def reroute(review: ItemReview) -> ItemReview:
                                reference_check.check_item(item, review.item_sources), restriction_check.check_item(item),
                                review.unchecked_claims, review.blind_answers,
                                review.reviewer_reports if review.reviewer_reports else None,
-                               review.case_checks, review.breakdowns)
+                               review.case_checks, review.breakdowns, lab_check.check_item(item))
     rerouted.item_sources = review.item_sources
     return rerouted
 

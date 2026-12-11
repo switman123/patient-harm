@@ -15,7 +15,8 @@ Follows the global ABP standard (CCDS v2), **Anthropic SDK variant (no LangGraph
 - Every evidence status except `not_found` must cite a library passage, verified word for word by code.
 - Never label content "safe". Say "no unresolved findings against library version X on date Y".
 - Risk is the worst claim's severity, not a sum.
-- Dose and unit math is done by code (`src/checks/`), never by a model.
+- Dose and unit math is done by code (`src/checks/`), never by a model. So are lab units and stated
+  normal ranges (`checks/lab_check.py` against `data/raw/lab_reference.json`, a draft table awaiting curation).
 - The model that drafts a revision never judges it.
 - Model API clients live only in `src/utils/llm_clients.py` (with `litellm_client.py` behind it).
   Agents call `call_model`; they never import a provider SDK.

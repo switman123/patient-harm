@@ -86,6 +86,9 @@
         "Email": "XXXX",
         "ApiKey": ""
     },
+    // Lab reference table (build step 4): normal ranges, units and possible values by age and sex,
+    // checked by code. Draft and uncurated until a curator confirms each row. "" means no table.
+    "LabTable": {"Path": "data/raw/lab_reference.json"},
     "Library": {
         // The synthetic library is for the synthetic items only; a review of real items (ItemBank:Source
         // sqlserver) refuses it. Use "" (no curated library: the item's own references and trusted

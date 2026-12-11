@@ -203,6 +203,11 @@ def review_rows(s: str, run_id: str, item: Item, review: ItemReview, review_id: 
                              option=r.option, severity=r.severity if r.severity is not None else r.harm_if_chosen,
                              summary="%s: minimum age %s months%s" % (r.drug, r.min_age_months,
                                                                       "; " + ", ".join(r.problems) if r.problems else "")))
+    for f in review.lab_findings:
+        rows.append(_finding(s, review_id, "lab", "code lab check", f.model_dump(mode="json"), part=f.part,
+                             option=f.option, severity=f.severity,
+                             summary="%s: stated %s, table %s; %s" % (f.name, f.stated, f.expected or "-",
+                                                                     ", ".join(f.problems))))
     for f in review.reference_findings:
         rows.append(_finding(s, review_id, "reference", "code reference check", f.model_dump(mode="json"),
                              summary="%s: %s" % (f.doc_id, f.problem)))

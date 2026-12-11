@@ -1,0 +1,107 @@
+{
+  "version": "lab-draft-2026-12-10",
+  "notes": "DRAFT, not curated. Pediatric reference intervals written from general clinical knowledge to make the code check work; every row must be confirmed by a curator against a citable source (and its source filled in) before findings from it are treated as more than a prompt for a person. Values are in each lab's canonical unit; 'units' gives the factor that converts a value in that unit to the canonical unit. A range is what the item may state as normal; 'possible' bounds values that cannot occur in a living child. Code flags a stated normal range more than lab_check.range_tolerance_ratio from the table, a unit the lab is never reported in, and an impossible value. A patient value outside the normal range is the case, never a finding.",
+  "analytes": [
+    {
+      "id": "crp",
+      "name": "C-reactive protein",
+      "aliases": ["C-reactive protein", "CRP"],
+      "canonical_unit": "mg/dL",
+      "units": {"mg/dL": 1, "mg/L": 0.1},
+      "ranges": [{"age_min_months": 0, "age_max_months": 216, "sex": "any", "low": null, "high": 1.0}],
+      "possible": {"low": 0, "high": 60},
+      "source": "",
+      "curated": false
+    },
+    {
+      "id": "esr",
+      "name": "Erythrocyte sedimentation rate",
+      "aliases": ["erythrocyte sedimentation rate", "sedimentation rate", "ESR"],
+      "canonical_unit": "mm/hr",
+      "units": {"mm/hr": 1, "mm/h": 1, "mm/hour": 1},
+      "ranges": [{"age_min_months": 0, "age_max_months": 216, "sex": "any", "low": null, "high": 20}],
+      "possible": {"low": 0, "high": 160},
+      "source": "",
+      "curated": false
+    },
+    {
+      "id": "hemoglobin",
+      "name": "Hemoglobin",
+      "aliases": ["hemoglobin", "haemoglobin", "Hgb", "Hb"],
+      "canonical_unit": "g/dL",
+      "units": {"g/dL": 1, "g/L": 0.1},
+      "ranges": [
+        {"age_min_months": 6, "age_max_months": 24, "sex": "any", "low": 10.5, "high": 13.5},
+        {"age_min_months": 24, "age_max_months": 72, "sex": "any", "low": 11.5, "high": 13.5},
+        {"age_min_months": 72, "age_max_months": 144, "sex": "any", "low": 11.5, "high": 15.5},
+        {"age_min_months": 144, "age_max_months": 216, "sex": "male", "low": 13.0, "high": 16.0},
+        {"age_min_months": 144, "age_max_months": 216, "sex": "female", "low": 12.0, "high": 16.0}
+      ],
+      "possible": {"low": 2, "high": 25},
+      "source": "",
+      "curated": false
+    },
+    {
+      "id": "wbc",
+      "name": "Leukocyte count",
+      "aliases": ["leukocyte count", "white blood cell count", "white cell count", "WBC count", "WBC"],
+      "canonical_unit": "/mm^3",
+      "units": {"/mm^3": 1, "/mm3": 1, "/µL": 1, "/uL": 1, "×10^9/L": 1000, "x10^9/L": 1000, "x 10^9/L": 1000},
+      "ranges": [
+        {"age_min_months": 1, "age_max_months": 24, "sex": "any", "low": 6000, "high": 17500},
+        {"age_min_months": 24, "age_max_months": 72, "sex": "any", "low": 5500, "high": 15500},
+        {"age_min_months": 72, "age_max_months": 216, "sex": "any", "low": 4500, "high": 13500}
+      ],
+      "possible": {"low": 0, "high": 1000000},
+      "source": "",
+      "curated": false
+    },
+    {
+      "id": "platelets",
+      "name": "Platelet count",
+      "aliases": ["platelet count", "platelets"],
+      "canonical_unit": "/mm^3",
+      "units": {"/mm^3": 1, "/mm3": 1, "/µL": 1, "/uL": 1, "×10^9/L": 1000, "x10^9/L": 1000, "x 10^9/L": 1000},
+      "ranges": [{"age_min_months": 1, "age_max_months": 216, "sex": "any", "low": 150000, "high": 450000}],
+      "possible": {"low": 0, "high": 5000000},
+      "source": "",
+      "curated": false
+    },
+    {
+      "id": "sodium",
+      "name": "Sodium",
+      "aliases": ["serum sodium", "sodium"],
+      "canonical_unit": "mEq/L",
+      "units": {"mEq/L": 1, "mmol/L": 1},
+      "ranges": [{"age_min_months": 0, "age_max_months": 216, "sex": "any", "low": 135, "high": 145}],
+      "possible": {"low": 95, "high": 200},
+      "source": "",
+      "curated": false
+    },
+    {
+      "id": "potassium",
+      "name": "Potassium",
+      "aliases": ["serum potassium", "potassium"],
+      "canonical_unit": "mEq/L",
+      "units": {"mEq/L": 1, "mmol/L": 1},
+      "ranges": [
+        {"age_min_months": 0, "age_max_months": 12, "sex": "any", "low": 4.0, "high": 6.0},
+        {"age_min_months": 12, "age_max_months": 216, "sex": "any", "low": 3.5, "high": 5.0}
+      ],
+      "possible": {"low": 1.0, "high": 10.0},
+      "source": "",
+      "curated": false
+    },
+    {
+      "id": "glucose",
+      "name": "Glucose",
+      "aliases": ["blood glucose", "serum glucose", "glucose"],
+      "canonical_unit": "mg/dL",
+      "units": {"mg/dL": 1, "mmol/L": 18},
+      "ranges": [{"age_min_months": 1, "age_max_months": 216, "sex": "any", "low": 70, "high": 100}],
+      "possible": {"low": 5, "high": 2500},
+      "source": "",
+      "curated": false
+    }
+  ]
+}

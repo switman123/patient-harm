@@ -40,6 +40,16 @@ def age_months(item: Item) -> float | None:
     return float(match.group(1)) * _MONTHS_PER[match.group(2).lower()] if match else None
 
 
+_SEX = re.compile(r"\b(boy|girl|male|female|son|daughter)\b", re.I)
+_SEX_OF = {"boy": "male", "male": "male", "son": "male", "girl": "female", "female": "female", "daughter": "female"}
+
+
+def sex(item: Item) -> str | None:
+    """"male" or "female" from the first word in the stem that says so; None when it does not."""
+    match = _SEX.search(item.stem)
+    return _SEX_OF[match.group(1).lower()] if match else None
+
+
 def full_text(item: Item) -> str:
     return " ".join([item.stem, *item.options.values(), item.rationale]).lower()
 

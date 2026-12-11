@@ -23,6 +23,7 @@ BASE_TEST_CONFIG = {
     "ItemBank": {"Source": "json", "ItemsPath": str(SYNTHETIC / "items.json")},
     "Rubric": {"Path": str(ROOT / "configs" / "rubric.json")},
     "Library": {"Path": str(SYNTHETIC / "library.json")},
+    "LabTable": {"Path": str(ROOT / "data" / "raw" / "lab_reference.json")},
     "Evaluation": {"ExpectedFindingsPath": str(SYNTHETIC / "expected_findings.json")},
     "LogDirectory": "logs",
     "Pipeline": {"DistractorHarm": True},  # the default is off; tests that need it off set it

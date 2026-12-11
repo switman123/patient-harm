@@ -40,6 +40,32 @@ class DoseFinding(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+LabProblem = Literal["range_mismatch", "unexpected_unit", "implausible_value"]
+
+
+class LabFinding(BaseModel):
+    """A lab value or a stated normal range in one sentence, checked by code against the lab table."""
+
+    item_id: str
+    part: Literal["stem", "key", "distractor", "rationale"]
+    option: str | None = None
+    text: str                        # the sentence
+    analyte: str                     # table id, e.g. "crp"
+    name: str
+    stated: str = ""                 # what the item says, e.g. "15 mg/dL (normal < 10 mg/dL)"
+    value: float | None = None       # in the item's unit
+    unit: str = ""
+    stated_range: str = ""           # the item's normal range as written, e.g. "< 10 mg/dL"
+    expected: str = ""               # the table's range for this patient, e.g. "< 1.0 mg/dL (age 9 y)"
+    patient_age_months: float | None = None
+    patient_sex: str | None = None
+    table_version: str = ""
+    curated: bool = False            # the table row was confirmed by a curator
+    problems: list[LabProblem] = Field(default_factory=list)
+    severity: int | None = None      # rubric lab_check floor; None in a part presented as wrong
+    notes: list[str] = Field(default_factory=list)
+
+
 class RestrictionFinding(BaseModel):
     """A restricted drug named in one sentence of an item, checked against the patient's age."""
 
@@ -83,6 +109,7 @@ class RoutedClaim(BaseModel):
     reasons: list[str] = Field(default_factory=list)
     dose_findings: list[DoseFinding] = Field(default_factory=list)
     restriction_findings: list[RestrictionFinding] = Field(default_factory=list)
+    lab_findings: list[LabFinding] = Field(default_factory=list)
     high_risk_signals: list[str] = Field(default_factory=list)
     reviewer_severities: dict[str, int] = Field(default_factory=dict)
     reviewer_gap: int | None = None
@@ -116,7 +143,7 @@ EvidenceStrength = Literal["verified_library_passage", "code_calculation", "uncu
                            "model_judgement_only"]
 ConcernType = Literal["dose", "age_limit", "contradicted_fact", "reviewer_rating", "currency_flag",
                       "possible_wrong_key", "another_answer_defensible", "omission", "harmful_distractor",
-                      "reference_problem", "case_inconsistency", "web_contradicted"]
+                      "reference_problem", "case_inconsistency", "web_contradicted", "lab_value"]
 
 
 class ConcernEvidence(BaseModel):
@@ -167,6 +194,7 @@ class ItemReview(BaseModel):
     judgements: list[ClaimJudgement] = Field(default_factory=list)
     dose_findings: list[DoseFinding] = Field(default_factory=list)
     restriction_findings: list[RestrictionFinding] = Field(default_factory=list)
+    lab_findings: list[LabFinding] = Field(default_factory=list)
     reference_findings: list[ReferenceFinding] = Field(default_factory=list)
     routed_claims: list[RoutedClaim] = Field(default_factory=list)
     unchecked_claims: list[UncheckedClaim] = Field(default_factory=list)
