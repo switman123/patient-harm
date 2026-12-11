@@ -473,6 +473,36 @@ def cmd_pilot(args) -> int:
     return 0
 
 
+def cmd_campaign(args) -> int:
+    """LIVE (or --dry-run offline but for the item bank): the production run, one year, newest first."""
+    from datetime import date
+
+    from pipelines import pipeline_campaign
+    from utils.usage_tracker import UsageTracker
+
+    year = args.year or date.today().year
+    name = args.name or "year-%d" % year
+    if args.dry_run:
+        plan, _ = pipeline_campaign.plan(name, year, args.limit)
+        print("campaign %s, year %d: %d never-revised question(s), %d already done, %d to review" % (
+            plan.name, plan.year, plan.candidates, plan.done, plan.to_review))
+        print("estimated cost $%.2f at $%.3f a question (%s)" % (plan.estimated_cost, plan.cost_per_question,
+                                                                  plan.cost_basis))
+        return 0
+    tracker = UsageTracker()
+    run = telemetry.current_run()
+    summary = pipeline_campaign.run(name, year, tracker, _on_review(args), limit=args.limit,
+                                    batch_size=args.batch_size, max_cost=args.max_cost,
+                                    intake=not args.skip_intake, run_id=run.run_id if run else None)
+    print("campaign %s, year %d: reviewed %d this run ($%.2f); %d of %d done" % (
+        name, year, summary.reviewed, summary.cost, summary.plan.done + summary.reviewed, summary.plan.candidates))
+    if summary.stopped_for_budget:
+        print("stopped: the next batch would have gone over --max-cost $%.2f; run again to continue" % args.max_cost)
+    print("routes so far: %s" % ", ".join("%s=%d" % kv for kv in sorted(summary.routes.items())))
+    print(tracker.cost_line(), file=sys.stderr)
+    return 0
+
+
 def _on_review(args):
     """The results store's save, when run_command opened one for this command."""
     store = getattr(args, "results_store", None)
@@ -630,9 +660,9 @@ def cmd_telemetry_setup(_args) -> int:
 
 # Commands that can call a model or the web; each is one telemetry run.
 LIVE_COMMANDS = ("smoke-test", "extract-claims", "judge-claims", "library-currency-sweep", "web-search-test",
-                 "review-items", "evaluate-items", "library-intake", "pilot")
+                 "review-items", "evaluate-items", "library-intake", "pilot", "campaign")
 # Commands that produce item reviews; their results go to the results store when it is enabled.
-RESULTS_COMMANDS = ("review-items", "evaluate-items", "pilot")
+RESULTS_COMMANDS = ("review-items", "evaluate-items", "pilot", "campaign")
 
 
 def _open_results_store(args):
@@ -653,7 +683,8 @@ def run_command(args, argv: list[str]) -> int:
     from services import results_store_service
 
     live = args.command in LIVE_COMMANDS and not (args.command == "evaluate-items" and args.reviews) \
-        and not (args.command == "pilot" and (args.dry_run or args.rescore))
+        and not (args.command == "pilot" and (args.dry_run or args.rescore)) \
+        and not (args.command == "campaign" and args.dry_run)
     if not live:
         return args.func(args)
     try:
@@ -776,6 +807,17 @@ def main(argv: list[str] | None = None) -> int:
     pil.add_argument("--reroute", action="store_true", help="with --rescore: route the saved reviews again "
                                                             "with the current code and rubric first")
     pil.set_defaults(func=cmd_pilot)
+    camp = sub.add_parser("campaign", help="LIVE: the production run over never-revised MOCAPeds questions, one "
+                                           "year, newest first; resumable (--dry-run: count and cost estimate)")
+    camp.add_argument("--year", type=int, default=0, help="creation year (default: the current year)")
+    camp.add_argument("--name", default="", help="campaign name: its progress folder (default year-<year>)")
+    camp.add_argument("--limit", type=int, default=None, help="review at most this many questions this run")
+    camp.add_argument("--batch-size", type=int, default=20, help="questions per batch (default 20)")
+    camp.add_argument("--max-cost", type=float, default=None, help="do not start a batch that would take this "
+                                                                   "run's cost over this many dollars")
+    camp.add_argument("--skip-intake", action="store_true", help="do not fetch the questions' references first")
+    camp.add_argument("--dry-run", action="store_true", help="count and estimate only: no model call")
+    camp.set_defaults(func=cmd_campaign)
     sub.add_parser("telemetry-setup", help="Create the telemetry tables in SQL Server (idempotent)"
                    ).set_defaults(func=cmd_telemetry_setup)
     sub.add_parser("db-setup", help="Create the telemetry and results tables in SQL Server (idempotent)"

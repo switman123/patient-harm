@@ -23,7 +23,9 @@ patient-harm/
 │   │                          web_check_agent.py (step 3: unconfirmed points looked up on trusted sites)
 │   ├── pipelines/             pipeline_<domain>.py: order of stages and failure policy
 │   │                          (pipeline_library_intake.py: fetch what items cite, step 7c;
-│   │                          pipeline_pilot.py: label, sample, fetch, review and score, step 7d)
+│   │                          pipeline_pilot.py: label, sample, fetch, review and score, step 7d;
+│   │                          pipeline_campaign.py: the production run, one year newest first,
+│   │                          batched, resumable from reports/campaign/<name>/progress.jsonl, cost-capped)
 │   │                          pipeline_item_review.py (extraction, then judging in parallel),
 │   │                          pipeline_library_currency.py (Tavily sweep: curator tasks only)
 │   ├── checks/                deterministic rules: dose and unit math, reference status,

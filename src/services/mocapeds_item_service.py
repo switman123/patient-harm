@@ -247,3 +247,27 @@ def revision_records() -> list[dict]:
              "is_successor": bool(is_succ), "has_revision": bool(has_rev), "reasons": reasons.get(qid, []),
              "created_year": int(year) if year else None}
             for qid, state, succ, is_succ, has_rev, year in questions]
+
+
+def campaign_questions(year: int) -> list[dict]:
+    """Active questions created in `year` that were never revised and are not the successor of a
+    changed question (the pilot's control definition), newest first. Read-only."""
+    s = schema()
+    excludes = list(config.get("ItemBank:SqlServer:ExcludeDomainsLike", DEFAULT_EXCLUDE) or [])
+    sql = ("SELECT q.QuestionID, q.CreateTS FROM [{s}].[Question] q "
+           "LEFT JOIN [{s}].[ExamDomain] d ON d.ExamDomainID = q.ExamDomainID "
+           "LEFT JOIN [{s}].[LearningObjective] lo ON lo.LearningObjectiveID = q.LearningObjectiveID "
+           "LEFT JOIN [{s}].[ExamDomain] d2 ON d2.ExamDomainID = lo.ExamDomainID "
+           "WHERE q.QuestionStateType = 1 AND YEAR(q.CreateTS) = ? "
+           "AND NOT EXISTS (SELECT 1 FROM [{s}].[QuestionRevisionTxn] t WHERE t.QuestionID = q.QuestionID) "
+           "AND NOT EXISTS (SELECT 1 FROM [{s}].[Question] p WHERE p.SuccessorQuestionID = q.QuestionID) "
+           + "".join("AND COALESCE(d.ExamDomainText, d2.ExamDomainText, '') NOT LIKE ? " for _ in excludes)
+           + "ORDER BY q.CreateTS DESC, q.QuestionID DESC")
+    try:
+        with sqlserver_service.connect_with_retry(APP) as conn:
+            cur = conn.cursor()
+            cur.execute(sql.replace("{s}", s), int(year), *excludes)
+            rows = [tuple(r) for r in cur.fetchall()]
+    except Exception as exc:
+        raise ItemBankReadError("could not read campaign questions: %s: %s" % (type(exc).__name__, exc)) from exc
+    return [{"item_id": item_id(qid), "created": created.date().isoformat() if created else ""} for qid, created in rows]
